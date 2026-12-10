@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
+# PR は新しい push で古い実行を取り消す。main への push は取り消さず、どのコミットにも結果を残す
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   workflow:
@@ -33,7 +34,8 @@ jobs:
         run: '"$(go env GOPATH)/bin/actionlint" -color'
       - name: External actions are pinned to a commit SHA
         run: |
-          bad=$(grep -nE '^\s*-?\s*uses:' .github/workflows/*.yml \
+          # ワークフロー（.yml / .yaml）と、リポジトリ内の action（action.yml / action.yaml）を調べる
+          bad=$(git ls-files -z -- '.github/*.yml' '.github/*.yaml' | xargs -0 -r grep -nE '^\s*-?\s*uses:' \
             | grep -vE 'uses:\s*\./' \
             | grep -vE 'uses:\s*[^@[:space:]]+@[0-9a-f]{40}([[:space:]]|$)' || true)
           if [ -n "$bad" ]; then

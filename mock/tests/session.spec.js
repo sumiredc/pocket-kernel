@@ -5,8 +5,10 @@ test('対応を始めるとチケット側が開き、ターミナルで調べ�
   await openTicket(page, 'nginx-down');
   await expect(page.locator('[data-tab="ticket"]')).toHaveClass(/on/);
   await page.locator('[data-tab="terminal"]').click();
-  await runInTerminal(page, 'hostname');
-  await expect(page.locator('#terminal')).toContainText('web-01');
+  // 起動直後の画面に出ていない、このコマンドだけが出す文で確かめる
+  await expect(page.locator('#terminal')).not.toContainText('emerg');
+  await runInTerminal(page, 'nginx -t');
+  await expect(page.locator('#terminal')).toContainText('emerg');
 });
 
 test('ヒントは 1 段階ずつ開き、開いた数がボタンに出る（UC-3）', async ({ page }) => {
@@ -69,8 +71,13 @@ test('直してから正しい原因を報告すると解決し、結果画面�
   await expect(page.locator('.trow[data-id="nginx-down"]')).toHaveCount(1);
 });
 
-test('同じ seed で始め直すと、seed と選択肢の並び順が同じになる（UC-7）', async ({ page }) => {
+test('同じ seed で始め直すと、seed と選択肢の並び順が同じで、ヒントは消える（UC-7）', async ({ page }) => {
   await openTicket(page, 'nginx-down');
+  // 始め直したことが見えるよう、先にヒントを 1 つ開いておく
+  await page.locator('[data-act="hints"]').click();
+  await page.locator('[data-open]').click();
+  await page.locator('#sheet-backdrop').click({ position: { x: 190, y: 100 } });
+  await expect(page.locator('#hint-count')).toHaveText(/^1\//);
   const before = await page.evaluate(() => ({
     seed: state.session.seed,
     order: state.session.ticket.causes.map((c) => c.text),
@@ -78,7 +85,7 @@ test('同じ seed で始め直すと、seed と選択肢の並び順が同じに
   await page.locator('[data-act="menu"]').click();
   await chooseInDialog(page, '同じ seed で最初から');
   await chooseInDialog(page, '最初から');
-  await expect(page.locator('.ticket-view')).toBeVisible();
+  await expect(page.locator('#hint-count')).toHaveText(/^0\//);
   const after = await page.evaluate(() => ({
     seed: state.session.seed,
     order: state.session.ticket.causes.map((c) => c.text),
