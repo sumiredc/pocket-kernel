@@ -1,0 +1,421 @@
+# 設計 — Linux トラブルシューティング実戦道場（iOS アプリ）
+
+[PRD](../PRD.md) の要件を「どう作るか」に落とした設計の正。構成・チケットのデータ形式・Go と Swift の間の API・状態遷移・採点・履歴・保存・ビルド・品質テスト・ライセンス表示を決める。
+要件（何を保証し、利用者が何をするか）は PRD、画面の見た目と流れは [モック](../mock/index.html)、go-linux の実測値は [検証結果](../spikes/go-linux/README.md) が正で、ここには書き写さない。
+
+- 状態: 初版。Phase 1 の実装で確かめることは、各節に「Phase 1 で確かめる」と書いた
+
+---
+
+## 1. 全体構成
+
+アプリは Swift の UI と Go のコアの 2 層で、Linux 環境（VM）とチケットの内容はコアだけが触る。
+
+```mermaid
+flowchart TB
+  subgraph App["iOS アプリ"]
+    UI["Swift UI<br/>SwiftUI・SwiftTerm"]
+    Store["端末に保存する記録<br/>（7 章）"]
+    subgraph Core["Go コア（gomobile bind の .xcframework）"]
+      API["mobile: Swift に見せる API"]
+      Session["session: 対応 1 件の状態と VM"]
+      Ticket["ticket: チケットの読み込みと seed による具体化"]
+    end
+    UI --> API --> Session
+    Session --> Ticket
+    UI --> Store
+  end
+  subgraph Bundle["アプリに同梱するリソース"]
+    Img["base.img<br/>Linux イメージ"]
+    Tk["Tickets/<br/>チケットのデータ"]
+    Lic["licenses.json"]
+  end
+  Session -->|"go-linux"| VM["Linux VM（同時に 1 台）"]
+  Img --> VM
+  Tk --> Ticket
+  Lic --> UI
+```
+
+図から読み取ること: チケットのデータとイメージは Go のバイナリに埋め込まず、同梱リソースとしてファイルのまま読む。Swift はチケットの正解に触れる経路を持たない。
+
+| 決定 | 理由 |
+|---|---|
+| チケットのデータとイメージは `//go:embed` せず、アプリの同梱リソースとして置き、コアにはそのパスを渡す | チケットのデータを GPL-2.0 のバイナリと分けたファイルにしておくため（PRD Q-17）。イメージもファイルから `oci.Read` で読むと、ヒープに 93MB を載せずに済む（検証で確認済み） |
+| 対応 1 件の状態（開いたヒント・報告回数・履歴）はコアが持ち、Swift は表示に徹する | 正解を Swift に渡さない作り（3 章）と、状態の正を 1 か所にするため |
+| 端末に残す記録（解決済み・対応中・中断）は Swift が持つ | アプリの起動と終了をまたぐ扱いは iOS の都合で決まり、コアは 1 回の起動の中だけで完結させるため |
+| VM はネットワークを与えずに起動する（go-linux の `Config.Network` を空のまま） | 空のときゲストにはループバックしか無く、端末の外と通信しない（PRD 3 章「オフライン」）。チケットのネットワークの問題はループバックと `/etc/hosts` の中で作る |
+
+### リポジトリの構成
+
+| パス | 中身 |
+|---|---|
+| `core/` | Go のコア（モジュール）。`mobile/`・`session/`・`ticket/`、イメージ変換のコマンド `cmd/imagebuild/` |
+| `app/` | Swift のアプリ（Xcode プロジェクト） |
+| `image/` | 同梱イメージの Dockerfile |
+| `tickets-sample/` | 公開してよい見本のチケット。開発とテストに使う |
+| `scripts/` | イメージと `.xcframework` を作るスクリプト |
+| `spikes/` | 技術検証。製品のコードからは参照しない |
+
+製品に入れるチケットはこのリポジトリに置かず、非公開の別リポジトリで管理する（2.5）。
+
+---
+
+## 2. チケットのデータ形式
+
+チケット 1 件は 1 つのディレクトリで、表示する内容を `ticket.yaml` に、故障の注入・採点・模範的な修復を 3 つのシェルスクリプトに書く。
+
+```text
+INC-2041/
+  ticket.yaml   チケットの項目、seed で変える値、選択肢、故障の種類ごとの正解・ヒント・解説・模範手順
+  setup.sh      故障を注入する
+  verify.sh     環境が復旧したかを確かめる。復旧していれば終了コード 0、していなければ 1
+  fix.sh        模範的な修復。品質テスト（9 章）だけが使い、アプリは実行しない
+```
+
+### 2.1 ticket.yaml
+
+```yaml
+id: INC-2041                  # 番号。ディレクトリ名と同じ
+title: Nginx が応答しない
+source: alert                 # alert（監視アラート）| inquiry（問い合わせ）| request（他チームからの依頼）
+reporter: 監視システム
+host: web-01                  # 対象ホスト。VM のホスト名にする
+received_minutes: 12          # 受付からの時間（架空の固定値。PRD 4 章）
+difficulty: easy              # easy | medium | hard
+genre: service                # log | process | service | storage | network
+target_minutes: [1, 3]        # 目安時間
+
+params:                       # seed で決める値。テンプレートとスクリプトから参照する
+  port: { choice: [8080, 3000, 5000, 8888] }
+  noise_procs: { int: [2, 5] }
+
+symptom: |                    # 内容。{{.port}} のように params を埋め込める
+  監視から localhost:{{.port}} への HTTP 応答が無いとアラートが来ています。
+
+causes:                       # 根本原因の選択肢。どの故障の種類でも同じものを出す
+  - id: semicolon
+    text: 設定ファイルの listen 行末のセミコロンが抜け、nginx が起動できない
+  - id: log-path
+    text: 設定ファイルが存在しないログのパスを指し、nginx が起動できない
+  - id: port-in-use
+    text: 別のプロセスが {{.port}} 番ポートを使っている
+
+variants:                     # 同じテーマの中での故障の種類。seed で 1 つ選ぶ
+  - id: missing-semicolon
+    correct: [semicolon]      # 正解の選択肢。1 つ以上
+    hints:                    # 1〜3 段階
+      - nginx は起動していますか？
+      - 設定ファイルの文法は正しいですか？
+    explanation: |
+      ...
+    steps: |                  # 模範的な調査・復旧の手順（結果画面に出す）
+      ...
+
+reproducible_paths:           # 同じ seed なら内容が一致すべきパス（9 章で確かめる）
+  - /etc/nginx
+  - /var/www/app
+```
+
+- **選択肢はチケットに 1 組だけ持たせ、故障の種類ごとに変えない。** 選択肢の組が種類ごとに違うと、組を見ただけで種類と正解が分かり、PRD 5.3 の「答えを覚えるだけでは解けない」が崩れるため。種類ごとに持つのは正解の `id` の集合だけにする
+- **テキストは Go の `text/template` で具体化する。** `symptom`・`hints`・`causes[].text`・`explanation`・`steps` に `{{.port}}` のように `params` を埋め込める
+- **選択肢には `id` を付ける。** Swift は選んだ選択肢を `id` で報告し、並び順や文に頼らない
+- **`reproducible_paths` には、`setup.sh` だけが書くパスを挙げる。** nginx などが動きながら書くログは、時刻や PID を含み、同じ seed でも変わってよいため（PRD 4 章）
+
+### 2.2 seed による具体化
+
+seed から `params` の値・故障の種類・選択肢の並び順をコアが決め、スクリプトの先頭に変数として書き足して渡す。
+
+```mermaid
+flowchart LR
+  S["seed"] --> R["コアの乱数<br/>（math/rand/v2 の PCG）"]
+  R --> P["params の値"]
+  R --> V["故障の種類（variant）"]
+  R --> O["選択肢の並び順"]
+  P --> T["テキストの具体化"]
+  P --> E["スクリプト先頭の変数<br/>PK_SEED・PK_VARIANT・PK_PARAM_PORT など"]
+  V --> E
+```
+
+図から読み取ること: seed から決まるものはすべてコアの乱数 1 本から出るので、同じ seed なら同じ順に同じ値が出る。
+
+- 乱数を引く順序は `params` の定義順 → variant → 選択肢の並び順に固定する。順序を変えると、同じ seed で別の内容になるため
+- スクリプトの中で値をばらつかせる（ログのどの行にエラーを入れるか、など）ときは、`PK_SEED` を種にする（例: `awk -v seed="$PK_SEED" 'BEGIN { srand(seed) } ...'`）。`$RANDOM` や時刻は使わない。PRD 3 章の再現性を保つため
+- seed は 1 以上 2^31 未満の整数とする。画面に出して書き写せる長さに収めるため
+
+### 2.3 スクリプトの実行
+
+スクリプトはゲストのファイルにも環境変数にも残さず、`export` しない変数を先頭に書き足した本文を標準入力から `sh -s` に渡して、root で実行する。
+
+```sh
+# コアが setup.sh の前に書き足す行（例）
+PK_SEED=18342 PK_VARIANT=missing-semicolon PK_PARAM_PORT=3000
+```
+
+- **ファイルに置かない理由:** `verify.sh` や `setup.sh` が VM の中に残ると、利用者が読んで答えを知れてしまうため（PRD 3 章「採点の公正さ」）
+- **環境変数で渡さない理由:** `setup.sh` が起動したプロセスは環境変数を受け継ぎ、`/proc/<pid>/environ` から読める。PRD 5.2 で利用者が調べる場所そのものなので、`PK_VARIANT` が見えると答えが分かってしまう
+- **終了コード:** `setup.sh` は 0 以外なら環境の起動の失敗として扱う。`verify.sh` は 0 なら復旧、1 なら未復旧、それ以外は確認できなかったものとする（5 章）
+
+### 2.4 スクリプトを書く決まり
+
+| 決まり | 理由 |
+|---|---|
+| 動き続けるプロセスは `setsid コマンド </dev/null >/dev/null 2>&1 &` で起動する | go-linux はスナップショットの復元で、`Exec` や `Cmd` につながったままのプログラムを終わらせる。切り離しておかないと、リセットした環境が開始直後と変わる（PRD 3 章「リセット」） |
+| スクリプトの中で標準入力を読むコマンドには `</dev/null` を付ける | スクリプトの本文を標準入力で渡しているので、読むとスクリプトの残りが消費される |
+| 故障として、止めたプロセス（`SIGSTOP`）を残さない | go-linux は止まったプロセスがあるとスナップショットを取れない（`ErrSnapshotBlocked`） |
+| ファイル・プロセスの引数・環境変数に、答え（`PK_VARIANT` や故障の種類の名前）を書かない | 利用者が調べられる場所に答えを置かないため（PRD 3 章「採点の公正さ」） |
+
+9 章のテストで、最後の決まり（答えが漏れていないこと）とリセットで環境が変わらないことを確かめる。
+
+### 2.5 チケットのデータの置き場所
+
+製品のチケットは非公開の別リポジトリに置き、アプリのビルド時に同梱リソース `Tickets/` にコピーする。
+
+| 置き場所 | 中身 | ライセンス |
+|---|---|---|
+| 非公開リポジトリ | 製品に入れるチケット | アプリとは別（PRD Q-17 の確認が済むまでは非公開のまま） |
+| このリポジトリの `tickets-sample/` | 見本のチケット 1〜3 件（モックの INC-2041 など） | アプリと同じ GPL-2.0 |
+
+- コアは `Tickets/` の下のディレクトリを、見本か製品かを区別せずに読む
+- 品質テスト（9 章）は、読むディレクトリを環境変数 `PK_TICKETS_DIR` で受け取り、無ければ `tickets-sample/` を読む。非公開リポジトリの CI でも同じテストを回せるようにするため
+
+---
+
+## 3. Go コアと Swift の間の API
+
+Swift から見えるのは `mobile` パッケージの `Core` だけで、正解を含む情報は、解決するかギブアップするまでコアの外に出ない。
+
+`gomobile bind` が扱える型に合わせ、引数と戻り値は基本型・`[]byte`・JSON 文字列・インターフェースに限る。
+
+```go
+package mobile
+
+// TerminalOutput は、ゲストのターミナルの出力と出来事を Swift に渡す。Go の goroutine から呼ばれる。
+type TerminalOutput interface {
+	OnOutput(data []byte)
+	OnShellRestart()   // シェルが終了し、新しいシェルを起動した
+	OnMachineStopped() // VM が止まった（4 章の「停止」）
+}
+
+func NewCore(imagePath, ticketsDir string) (*Core, error)
+
+func (c *Core) ListTicketsJSON() (string, error)                    // 一覧に出す項目だけ（2.1 の id〜target_minutes）
+func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOutput) (string, error) // SessionView
+func (c *Core) SessionJSON() (string, error)                        // 今の SessionView。一覧から対応に戻るとき
+func (c *Core) OpenHint() (string, error)                           // 次の段階のヒントを開き、SessionView を返す
+func (c *Core) WriteInput(data []byte) error
+func (c *Core) Resize(rows, cols int) error
+func (c *Core) Reset() error
+func (c *Core) Report(causeIDsJSON string) (string, error)          // ReportResult
+func (c *Core) GiveUp() (string, error)                             // Review
+func (c *Core) Review() (string, error)                             // Review。終了の状態だけ
+func (c *Core) Discard() error
+```
+
+| JSON | 中身 | 正解を含むか |
+|---|---|---|
+| SessionView | 状態（4 章）、番号・件名など一覧の項目、seed、具体化した内容、選択肢（`id` と文、並び順どおり）、ヒントの段階数と開いたヒントの文、報告回数 | 含まない |
+| ReportResult | `outcome`（`resolved` / `rejected` / `unverified`）、報告回数。`rejected` のときだけ `env_ok` と `cause_ok` | 含まない（どちらを満たしていないかだけ） |
+| Review | 解決かギブアップか、開いたヒントの段階数、報告回数、正解の選択肢、解説、模範手順、コマンドの履歴 | 含む |
+
+- **正解は構造で守る。** `SessionView` と `ReportResult` の型に正解の欄を持たせず、`Review` は終了の状態でなければエラーを返す。UI の作り方に頼らず PRD 3 章「採点の公正さ」を守るため
+- **呼び出しはどれも完了まで戻らない。** Swift はメインスレッド以外から呼ぶ。`TerminalOutput` は Go の goroutine から呼ばれるので、Swift 側で UI のスレッドに移す
+- **シェルが終了したら、VM が動いている限り、コアが新しいシェルを起動する。** 利用者が `exit` しても環境は残っているので、ターミナルを使えない状態にしないため
+- **同じ seed で始め直す（UC-7）は、Swift が `Discard` と `Start` を続けて呼ぶ。** コアに専用の API は作らない
+- **アクティビティはコアが持たない。** Swift が `OpenHint`・`Reset`・`Report` の結果から組み立てる。保存せず、結果画面にも出さない表示だけの情報なので（PRD 4 章）、正を 2 か所にしないため
+
+---
+
+## 4. 対応 1 件の状態遷移
+
+コアは VM を 1 つのフィールドでしか持たず、状態が「空き」のときにしか `Start` を受け付けないことで、VM を同時に 1 台に保つ。
+
+```mermaid
+stateDiagram-v2
+  [*] --> 空き
+  空き --> 起動中: Start
+  起動中 --> 対応中: 起動・故障の注入・スナップショットに成功
+  起動中 --> 空き: 失敗（VM を閉じる）
+  対応中 --> 採点中: Report
+  採点中 --> 対応中: 差し戻し / 確認できない
+  採点中 --> 終了: 解決（VM を閉じる）
+  対応中 --> 終了: GiveUp（VM を閉じる）
+  対応中 --> 復元中: Reset（VM を閉じる）
+  停止 --> 復元中: Reset
+  復元中 --> 対応中: 復元に成功
+  復元中 --> 壊れた: 復元に失敗
+  対応中 --> 停止: VM が止まった
+  採点中 --> 停止: VM が止まった
+  停止 --> 終了: GiveUp
+  対応中 --> 空き: Discard
+  停止 --> 空き: Discard
+  壊れた --> 空き: Discard
+  終了 --> 空き: Discard
+```
+
+図から読み取ること: VM が動くのは「対応中」と「採点中」だけで、別の VM を作る「起動中」と「復元中」には、前の VM が必ず閉じられている。「終了」に入った時点で VM は閉じている。
+
+| 操作 | 受け付ける状態 | それ以外の状態で呼ばれたら |
+|---|---|---|
+| `Start` | 空き | エラー。Swift は利用者に確認してから `Discard` を呼び、続けて `Start` を呼ぶ（PRD UC-2） |
+| `Report` | 対応中 | 採点中ならエラー（PRD UC-5 の 2 回目を受け付けない） |
+| `Reset` | 対応中・停止 | エラー |
+| `GiveUp` | 対応中・停止 | エラー |
+| `OpenHint` | 対応中・採点中・停止 | エラー |
+| `WriteInput`・`Resize` | 対応中・採点中 | 何もしない |
+| `SessionJSON` | 空き以外 | エラー |
+| `Review` | 終了 | エラー |
+| `Discard` | すべて | 空きなら何もしない。起動中・採点中・復元中なら、その処理を取り消してから VM を閉じる |
+
+- **「停止」は、利用者が `poweroff` した、カーネルが止まった、などで VM が終わった状態。** go-linux が `ErrStopped` を返したら入る。シェルは起動し直さず、`OnMachineStopped` で Swift に知らせる。利用者はリセットで開始直後に戻れる（PRD 3 章「リセット」）
+- **「壊れた」は、リセットの復元に失敗した状態。** PRD UC-4 のとおり、利用者は始め直すか一覧に戻るかを選ぶ
+
+### 起動の手順
+
+```mermaid
+sequenceDiagram
+  participant S as Swift
+  participant C as コア
+  participant V as VM
+  S->>C: Start(ticketID, seed, rows, cols, out)
+  C->>C: seed からチケットを具体化（2.2）
+  C->>V: linux.New（イメージ・メモリ上限・ネットワークなし）
+  C->>V: ホスト名の設定、履歴の置き場所の作成（6 章）、setup.sh を実行
+  C->>V: Snapshot
+  C->>V: 対話シェルを Terminal 付きで起動
+  C-->>S: SessionView
+```
+
+- **スナップショットは、対話シェルを起動する前に取る。** go-linux は、スナップショットの時点で `Exec` や `Cmd` が動かしていたプログラムを復元しないため。復元した後は新しい対話シェルを起動する
+- **スナップショットが `ErrSnapshotBlocked` で失敗したら、1 回だけ取り直す。** go-linux は、ディスクの処理中などで一時的に断ることがあり、取り直せば通ると説明しているため。2 回目も失敗したら起動の失敗とする
+- **ホスト名は `ticket.yaml` の `host` にする。** ゲストで `hostname` を設定でき、イメージのプログラムからもそう見えるかは Phase 1 で確かめる
+
+---
+
+## 5. 採点
+
+`Report` は `verify.sh` で環境の復旧を確かめ、確かめられたときだけ原因も確かめて、両方が満たされたときだけ解決にする。
+
+| `verify.sh` の結果 | 原因が合っている | `outcome` | 報告回数 |
+|---|---|---|---|
+| 終了コード 0 | はい | `resolved` | 数える |
+| 終了コード 0 | いいえ | `rejected` | 数える |
+| 終了コード 1 | どちらでも | `rejected` | 数える |
+| それ以外の終了コード、またはタイムアウト | 確かめない | `unverified` | 数えない |
+
+- **原因が合っている条件:** 選ばれた `id` の集合が、その故障の種類の正解の `id` の集合と一致する（PRD UC-5）
+- **`unverified` では原因を確かめず、結果も返さない。** 返すと、`verify.sh` を利用者がわざと止めて、報告回数に数えられずに原因を当てに行けてしまう（PRD Q-14）
+- **`unverified` でも VM は残し、状態は「対応中」に戻す。** PRD UC-5 の例外フローのとおり
+- **タイムアウトは `Report` の中で `context` に付け、go-linux の `Limits.ExecTimeout` は使わない。** `ExecTimeout` は VM のすべての `Exec` に同じ値を掛けるが、`setup.sh`・`verify.sh`・履歴の回収で許す時間は違うため。値は Phase 2 の実機計測の後に決める（PRD Q-08）
+
+---
+
+## 6. コマンドの履歴
+
+利用者が実行したコマンドは、ゲストの bash の履歴をコアが回収して記録する。
+
+| 方式 | 採否 | 理由 |
+|---|---|---|
+| ゲストの bash の履歴を回収する | 採る | Tab 補完や行の編集が済んだ後の、実際に実行されたコマンドが取れる。`vi` の中の入力はシェルのコマンドではないので、自然に入らない |
+| Swift やコアがキー入力から行を組み立てる | 採らない | 補完・矢印キー・`vi` の中の入力を、ターミナルの外から正しく組み立てられない |
+
+- **書き出し:** 起動時に `/run/pk` を作っておき、対話シェルを `HISTFILE=/run/pk/history`・`HISTFILESIZE=-1` で起動し、`trap 'history -a' DEBUG` を設定する。コマンドは実行される直前にファイルへ追記されるので、`tail -f` や `vi` のように動き続けているコマンドも取りこぼさない
+- **回収:** `Reset` の直前、`Report`・`GiveUp` のときに、ファイルを読んでから空にする（`cat /run/pk/history; : > /run/pk/history` を 1 回の `Exec` で）。読んだ行はコアのメモリの末尾に足す。空にするので、同じ行を 2 回足さない。回収の `Exec` にもタイムアウトを付ける
+- **リセット:** 回収した後に「リセット」の印を足してから VM を閉じる（PRD UC-4・UC-6）
+- **取りこぼすもの:** `sh` など bash 以外のシェルで実行したコマンド、利用者が履歴の設定を変えた後のコマンド、VM が止まった（4 章の「停止」）ときの、最後の回収より後のコマンド。学習の振り返りには足りると判断し、追わない
+- 履歴ファイルは利用者からも見えるが、中身は利用者自身のコマンドなので隠さない
+
+---
+
+## 7. 端末に保存するもの
+
+Swift が、解決済みのチケット、対応中のチケット、中断したチケットを 1 つの JSON ファイルに保存する。
+
+```json
+{ "version": 1, "resolved": ["INC-2041"], "active": { "ticket": "INC-2033", "seed": 18342 }, "interrupted": null }
+```
+
+| 時点 | 書き込み |
+|---|---|
+| アプリが起動した | `active` が残っていれば `interrupted` に移し、`active` を消す。中断として扱う（PRD Q-07） |
+| `Start` が成功した | `active` を書く。始めたのが `interrupted` と同じチケットなら `interrupted` を消す（PRD UC-2） |
+| `Report` が `resolved` を返した、または `GiveUp` した | `active` を消す。`resolved` なら `resolved` に足す |
+| `Discard` した（別のチケットのための破棄・一覧に戻る前の破棄・始め直しの前） | `active` を消す |
+| 中断の表示を閉じた | `interrupted` を消す（PRD UC-1） |
+
+- **中断は「対応中の記録が起動時に残っていること」で判定する。** iOS はアプリを終了するときに知らせないことがあるので、終了時に書く方式では取りこぼすため
+- **`active` と `interrupted` を分ける。** 1 つにすると、中断が残ったまま別のチケットを始めたときに中断の記録が上書きされて消えるため（PRD 5.5 では、中断は始め直すか閉じるまで残る）
+- **結果画面では `active` を持たない。** 「終了」の状態では VM が動いておらず、PRD 5.5 の「対応中」に当たらないため。結果画面でアプリが終了しても中断にはならない
+- `Start` が失敗したときは何も書かない（PRD UC-2「どのチケットの状態も変わらない」）
+- 置き場所は Application Support。アクティビティ・履歴・絞り込みの条件は保存しない（PRD 4 章）
+
+---
+
+## 8. 同梱イメージのビルド
+
+`image/Dockerfile` から `linux/arm64` のイメージを作り、`core/cmd/imagebuild` で go-linux の形式に変換して、アプリのリソース `base.img` にする。
+
+```mermaid
+flowchart LR
+  D["image/Dockerfile"] -->|"docker build --platform linux/arm64"| I["Docker イメージ"]
+  I -->|"docker save"| T["base.tar"]
+  T -->|"core/cmd/imagebuild<br/>（oci.Load → WriteTo）"| B["base.img<br/>licenses.json の一部"]
+  B --> A["アプリのリソース"]
+```
+
+```sh
+scripts/build-image.sh
+```
+
+- **イメージは、書いたときと同じ版の go-linux でしか読めない。** 違う版で作ったものは `oci.Read` がエラーを返すので、コアは `NewCore` でそのエラーをそのまま返す。CI でも、ビルドした `base.img` を `oci.Read` で読めることを確かめる
+- `base.img` は 93MB あり、リポジトリには入れない。CI では Dockerfile と go-linux の版をキーにキャッシュする
+- 収録するパッケージは PRD 9 章が正。Dockerfile はそれに合わせる
+
+---
+
+## 9. 問題の品質テスト
+
+`go test ./...` で、チケットごとに 5 つの seed について、PRD 8 章の条件と、再現性・リセット・答えが漏れていないことを確かめる。
+
+```sh
+go test ./...
+PK_TICKETS_DIR=/path/to/private-tickets go test ./ticket/...
+```
+
+| 確かめること | 方法 | PRD |
+|---|---|---|
+| 開始直後は採点に通らない | `setup.sh` の後に `verify.sh` を実行し、終了コードが 1 | 8 章の 1 |
+| 模範的な修復の後は通る | `fix.sh` の後に `verify.sh` を実行し、終了コードが 0 | 8 章の 2 |
+| 5 つ以上の seed で成り立つ | seed 1〜5 で上の 2 つを繰り返す。variant がすべて 1 回以上選ばれるよう、足りなければ seed を足す | 8 章の 3 |
+| リセットしても同じ | スナップショット → VM を閉じる → 復元した後も、`verify.sh` が 1 で、`fix.sh` の後に 0。プロセスの一覧（コマンド名）が復元の前後で一致する | 3 章のリセット |
+| 同じ seed なら同じ内容 | 同じ seed で 2 回起動し、`SessionView` と、`reproducible_paths` の下のファイルの内容が一致する | 3 章の再現性 |
+| 正解が漏れない | `SessionView` に正解・解説・模範手順が無い。`setup.sh` の後、どのプロセスの `/proc/*/environ`・`/proc/*/cmdline` にも `PK_` と variant の `id` が無い | 3 章の採点の公正さ |
+| データの形が正しい | `ticket.yaml` の必須項目、テンプレートの参照先、各 variant の正解が 1 つ以上で `causes` の `id` だけを指すこと | — |
+
+- テストは macOS で動かす。go-linux は macOS と iOS で同じように動くことを検証で確かめている
+- 1 件の確認に数秒かかるので、チケットごとに並列に動かす。並列数はメモリで決める
+
+---
+
+## 10. ライセンスの表示とソースの提供
+
+アプリの「ライセンス」画面で、同梱するソフトウェアの一覧とライセンス文、対応するソースの入手先を見せる。一覧はビルド時に作る `licenses.json` から出す。
+
+| 対象 | ライセンス | 一覧の作り方 | ソースの入手先 |
+|---|---|---|---|
+| このアプリ | GPL-2.0 | 固定 | このリポジトリの、そのバージョンのタグ |
+| go-linux | MIT | go-linux の `LICENSE` | go-linux のリポジトリ |
+| go-linux が同梱するもの: Linux カーネル（GPL-2.0）、BusyBox（GPL-2.0）、unkernel のプログラム（GPL-2.0-or-later）、musl（MIT）、Zig の libc（MIT） | それぞれ | go-linux の `THIRD-PARTY.md` と `licenses/` | GPL のものは、`THIRD-PARTY.md` が示す版のソースをこのリポジトリのリリースに添付する |
+| Go のランタイムと標準ライブラリ | BSD 系 | go-linux の `licenses/go` | Go のリポジトリ |
+| イメージの中の Alpine パッケージ | パッケージごと | `imagebuild` がイメージの `/lib/apk/db/installed` から名前・版・ライセンスを読む | GPL のものは、使った版のソースパッケージをこのリポジトリのリリースに添付する |
+| SwiftTerm など Swift の依存 | それぞれ | Swift Package の一覧から | それぞれのリポジトリ |
+
+- **GPL のソースは、上流へのリンクだけで済ませず、リリースに添付する。** 上流の配布物は後で消えることがあり、配布した版のソースを渡せなくなるため。これで足りるかは、公開前の専門家への確認（PRD Q-17）に含める
+- チケットのデータは一覧に入れない。アプリのコードとは別のライセンスにする方針のため（2.5）
+
+---
+
+## 設計で扱わないこと
+
+- **利用者が採点をごまかすことは防がない。** 利用者は VM の root なので、`verify.sh` が見るものを細工できる。自分のための練習で、ごまかしても得るものが無いため
+- **シェルや bash の設定を壊された場合の履歴の欠け**は補わない（6 章）
+- **性能の目標値とメモリ上限の値**は決めない。Phase 2 の実機計測の後に決める（PRD Q-08）
