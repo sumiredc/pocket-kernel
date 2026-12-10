@@ -1,0 +1,26 @@
+name: ProbeApp
+options:
+  bundleIdPrefix: dev.pocketkernel.spike
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  ProbeApp:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - path: ../build/base.img
+        buildPhase: resources
+    dependencies:
+      - framework: ../build/Probe.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.spike.probe
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: go-linux probe
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        OTHER_LDFLAGS: ["-lresolv"]
+        SWIFT_VERSION: "5.0"

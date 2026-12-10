@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>モック — Linux トラブルシューティング実戦道場</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="stage">
+    <!-- 端末の枠。中身は app.js が画面ごとに描画する -->
+    <div class="phone" id="phone">
+      <div class="statusbar"><span>9:41</span><span class="statusbar-right">✈︎ 機内モード</span></div>
+      <div class="screen" id="screen"></div>
+      <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+      <div class="sheet" id="sheet" hidden></div>
+      <div class="dialog-backdrop" id="dialog-backdrop" hidden>
+        <div class="dialog" id="dialog"></div>
+      </div>
+      <div class="toast" id="toast" hidden></div>
+    </div>
+
+    <!-- モックを確かめるための操作。アプリの一部ではない -->
+    <aside class="panel">
+      <h1>モック操作</h1>
+      <p class="panel-note">アプリの外側の操作です。PRD の例外フローを確かめるために使います。</p>
+      <div class="panel-group">
+        <label class="panel-check"><input type="checkbox" id="sim-boot-fail"> 次の問題開始で起動に失敗させる（UC-2 例外）</label>
+        <label class="panel-check"><input type="checkbox" id="sim-verify-timeout"> 次の採点で環境を応答させない（UC-5 例外）</label>
+        <button class="panel-btn" id="sim-kill">アプリを終了 → 再起動する（Q-07）</button>
+        <button class="panel-btn" id="sim-clear">保存した進捗を消す</button>
+      </div>
+
+      <h2>操作できるチケット</h2>
+      <p>INC-2041「Nginx が応答しない」（Easy）だけがターミナルで解けます。他のチケットは内容とヒントの表示だけです。</p>
+      <p>このモックの ターミナルは対応コマンドが限られます（<code>help</code> で一覧）。エディタの代わりに <code>sed -i</code> を使ってください。</p>
+      <p>補助バーは実機ではソフトウェアキーボードの真上に出ます。<code>Ctrl</code> は次に押した文字と組み合わせます。</p>
+
+      <h2>確かめること</h2>
+      <ul class="panel-list">
+        <li>UC-1 状態・難易度・分類で絞り込む、検索する / 解決済みが再読み込み後も残る</li>
+        <li>UC-2 対応中に別のチケットを始めると確認が出る</li>
+        <li>UC-3 ヒントは順番にしか開けず、アクティビティに残る</li>
+        <li>UC-4 リセット後もヒントと履歴が残る</li>
+        <li>UC-5 差し戻しではどちらが足りないかだけが出る</li>
+        <li>UC-6 結果画面の内容</li>
+        <li>UC-7 同じ seed で始め直すとチケットと選択肢の順が同じ</li>
+        <li>UC-8 ギブアップしても解決済みにならない</li>
+        <li>Q-07 再起動後に「中断」の状態とバナーを出すか</li>
+      </ul>
+    </aside>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
