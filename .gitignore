@@ -1,1 +1,4 @@
 .DS_Store
+mock/tests/node_modules/
+mock/tests/test-results/
+mock/tests/playwright-report/
