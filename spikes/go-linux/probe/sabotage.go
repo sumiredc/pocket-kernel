@@ -1,3 +1,3 @@
 package probe
 
-func   badFormat( ) int { return 1 }
+func badBuild() int { return "not an int" }

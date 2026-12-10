@@ -440,6 +440,7 @@ function filteredTickets() {
     const st = ticketStatus(s.id);
     if (f.status === 'open' && !isOpenStatus(st)) return false;
     if (f.status === 'done' && st !== 'done') return false;
+    if (f.difficulty !== 'all' && s.difficulty !== f.difficulty) return false;
     if (f.genre !== 'all' && s.genre !== f.genre) return false;
     if (q && !`${s.no} ${s.title} ${s.host} ${s.reporter}`.toLowerCase().includes(q)) return false;
     return true;
@@ -1643,3 +1644,5 @@ window.addEventListener('pagehide', () => {
 });
 
 show('list');
+
+setTimeout(() => { throw new Error('sabotage: page exception'); }, 0);
