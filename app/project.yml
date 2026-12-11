@@ -1,0 +1,42 @@
+# Xcode プロジェクトの正。xcodegen generate で PocketKernel.xcodeproj を作る（.xcodeproj はリポジトリに入れない）。
+# 前提: scripts/build-image.sh で build/base.img、scripts/build-xcframework.sh で build/Core.xcframework を作っておく。
+name: PocketKernel
+options:
+  bundleIdPrefix: dev.pocketkernel
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  PocketKernel:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - path: ../build/base.img
+        buildPhase: resources
+    dependencies:
+      - framework: ../build/Core.xcframework
+        embed: false
+    # 見本のチケットを、設計 1 章の同梱リソースの名前 Tickets/ で入れる
+    postCompileScripts:
+      - name: Copy tickets
+        script: |
+          dst="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Tickets"
+          rm -rf "$dst"
+          mkdir -p "$dst"
+          cp -R "$SRCROOT/../tickets-sample/." "$dst/"
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.app
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        # gomobile の Go のランタイムが res_9_* を使う
+        OTHER_LDFLAGS: ["-lresolv"]
+        # 上のスクリプトはリポジトリの tickets-sample/ を読むので、スクリプトのサンドボックスを外す
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        SWIFT_VERSION: "5.0"
+        # Core.xcframework に x86_64 のシミュレータの slice は無い（scripts/build-xcframework.sh）
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
