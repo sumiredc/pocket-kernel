@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/sumiredc/pocket-kernel/core/session"
 	"github.com/sumiredc/pocket-kernel/core/ticket"
@@ -27,8 +28,18 @@ type TerminalOutput interface {
 	OnMachineStopped() // VM が止まった（docs/design.md 4 章の「停止」）
 }
 
-// guestMemory はゲストの RAM。仮の値で、Phase 2 の実機計測の後に決める（PRD Q-08）。
-const guestMemory = 256 << 20
+// guestMemoryMB はゲストの RAM（MiB）。scripts/build-xcframework.sh が -ldflags -X で埋め込む。
+// -X は文字列にしか効かないので、文字列で持つ。仮の値で、Phase 2 の実機計測の後に決める（PRD Q-08）。
+var guestMemoryMB = "256"
+
+// guestMemory は guestMemoryMB をバイト数に直す。正の整数でなければエラーを返す。
+func guestMemory() (uint64, error) {
+	mb, err := strconv.ParseUint(guestMemoryMB, 10, 32)
+	if err != nil || mb == 0 {
+		return 0, fmt.Errorf("ゲストのメモリ %q は正の整数（MiB）ではない", guestMemoryMB)
+	}
+	return mb << 20, nil
+}
 
 // Core はアプリに 1 つだけ作る。VM は同時に 1 台しか動かさない。
 type Core struct {
@@ -41,6 +52,10 @@ type Core struct {
 // NewCore は同梱イメージとチケットのディレクトリを読む。
 // イメージを読めなければ、oci.Read のエラーを包んで返す（違う版の go-linux で作ったイメージなど。docs/design.md 8 章）。
 func NewCore(imagePath, ticketsDir string) (*Core, error) {
+	memory, err := guestMemory()
+	if err != nil {
+		return nil, err
+	}
 	ts, err := ticket.LoadAll(ticketsDir)
 	if err != nil {
 		return nil, err
@@ -50,7 +65,7 @@ func NewCore(imagePath, ticketsDir string) (*Core, error) {
 		return nil, err
 	}
 	c := &Core{image: image, tickets: map[string]*ticket.Ticket{}, order: ts,
-		engine: session.NewEngine(image, guestMemory, session.DefaultTimeouts)}
+		engine: session.NewEngine(image, memory, session.DefaultTimeouts)}
 	for _, t := range ts {
 		c.tickets[t.ID] = t
 	}
