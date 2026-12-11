@@ -11,6 +11,8 @@ import (
 	linux "github.com/goccy/go-linux"
 
 	"github.com/sumiredc/pocket-kernel/core/ticket"
+	"sync"
+	"sync/atomic"
 )
 
 // testInstance は testdata のチケットを、指定した variant が選ばれる seed で具体化する。
@@ -369,5 +371,78 @@ func TestDiscardWhileCollectingHistoryForReset(t *testing.T) {
 	e.mu.Unlock()
 	if leftover {
 		t.Fatal("空きの Engine に古い対応の情報が残った")
+	}
+}
+
+// blockingOutput は、hold が閉じられるまで最初の出力の受け取りで止まる Output。
+// 受け取りの途中かどうかと、終わった後に呼ばれたかを記録する。
+type blockingOutput struct {
+	entered chan struct{} // 止まったら閉じる
+	hold    chan struct{}
+	once    sync.Once
+	inside  atomic.Int32
+	after   atomic.Bool // ended が立った後に呼ばれた
+	ended   atomic.Bool
+}
+
+func newBlockingOutput() *blockingOutput {
+	return &blockingOutput{entered: make(chan struct{}), hold: make(chan struct{})}
+}
+
+func (b *blockingOutput) call() {
+	if b.ended.Load() {
+		b.after.Store(true)
+	}
+	b.inside.Add(1)
+	defer b.inside.Add(-1)
+	b.once.Do(func() {
+		close(b.entered)
+		<-b.hold
+	})
+}
+
+func (b *blockingOutput) OnOutput([]byte)   { b.call() }
+func (b *blockingOutput) OnShellRestart()   { b.call() }
+func (b *blockingOutput) OnMachineStopped() { b.call() }
+
+// TestNoOutputAfterDiscardOrReset は、出力を渡している最中に Discard・Reset しても、
+// 渡し中の出力が終わるまで戻らず、Discard から戻った後は Output が呼ばれないことを確かめる。
+func TestNoOutputAfterDiscardOrReset(t *testing.T) {
+	t.Parallel()
+	for name, op := range map[string]func(*Engine) error{
+		"Discard": func(e *Engine) error { e.Discard(); return nil },
+		"Reset":   func(e *Engine) error { return e.Reset() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEngine(t)
+			b := newBlockingOutput()
+			if err := e.Start(testInstance(t, "TST-1", "one"), 24, 80, b); err != nil {
+				t.Fatal(err)
+			}
+			<-b.entered // 最初の出力（プロンプト）の受け取りで止まっている
+			done := make(chan error)
+			go func() { done <- op(e) }()
+			select {
+			case <-done:
+				t.Fatalf("%s が、渡し中の出力を待たずに戻った", name)
+			case <-time.After(300 * time.Millisecond):
+			}
+			close(b.hold)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if n := b.inside.Load(); n != 0 && name == "Discard" {
+				t.Fatalf("Discard から戻った後も、出力を受け取っている（%d 件）", n)
+			}
+			if name == "Discard" {
+				b.ended.Store(true)
+				time.Sleep(500 * time.Millisecond)
+				if b.after.Load() {
+					t.Fatal("Discard から戻った後に Output が呼ばれた")
+				}
+			}
+			e.Discard()
+		})
 	}
 }

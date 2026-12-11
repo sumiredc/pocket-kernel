@@ -62,6 +62,7 @@ type Engine struct {
 	rows     int
 	cols     int
 	vm       *VM
+	gate     *gate // 今のシェルの出来事を渡す口。シェルを捨てるときに閉じる
 	snap     *linux.Snapshot
 	hints    int // 開いたヒントの段階数
 	reports  int // 数えた報告回数
@@ -119,53 +120,70 @@ func (e *Engine) in(states ...State) bool {
 	return false
 }
 
+// gate は、1 つのシェルの出来事を呼び出し元に渡す口。
+// 渡している間は mu を持ち続けるので、close は渡し中の出来事が終わるのを待ってから戻り、
+// その後は何も渡さない。Discard・Reset などが戻った後に、捨てたシェルの出来事が届かないようにするため。
+// mu は e.mu とは別の鍵にする。呼び出し元が出来事を受けた処理の中から WriteInput などを呼んでも固まらないため。
+// 鍵の順は gate.mu → e.mu。e.mu を持ったまま close を呼ばない。
+type gate struct {
+	mu     sync.Mutex
+	closed bool
+}
+
+// pass は、口が開いていれば f を呼ぶ。f が終わるまで close を待たせる。
+func (g *gate) pass(f func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.closed {
+		f()
+	}
+}
+
+// close は口を閉じる。nil でもよい。
+func (g *gate) close() {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	g.closed = true
+	g.mu.Unlock()
+}
+
 // engineOutput は対話シェルの出来事を受け、止まったことを状態に移してから呼び出し元に渡す。
-// 出力先は起動のときに固定し、破棄した後（gen が変わった後）の出来事は渡さない。
+// 出力先と口はシェルごとに固定する。
 type engineOutput struct {
-	e   *Engine
-	gen uint64
-	vm  *VM
-	out Output
+	e    *Engine
+	vm   *VM
+	out  Output
+	gate *gate
 }
 
-func (o engineOutput) current() bool {
-	o.e.mu.Lock()
-	defer o.e.mu.Unlock()
-	return o.e.gen == o.gen
-}
+func (o engineOutput) OnOutput(p []byte) { o.gate.pass(func() { o.out.OnOutput(p) }) }
 
-// OnOutput は gen を確かめてからロックの外で渡すので、Discard の直後に 1 回分の出力が届くことはある。
-func (o engineOutput) OnOutput(p []byte) {
-	if o.current() {
-		o.out.OnOutput(p)
-	}
-}
-
-func (o engineOutput) OnShellRestart() {
-	if o.current() {
-		o.out.OnShellRestart()
-	}
-}
+func (o engineOutput) OnShellRestart() { o.gate.pass(o.out.OnShellRestart) }
 
 func (o engineOutput) OnMachineStopped() {
-	e := o.e
-	e.mu.Lock()
-	current := e.gen == o.gen && e.vm == o.vm && e.in(StateActive, StateGrading)
-	if current {
-		e.state = StateStopped
-	}
-	e.mu.Unlock()
-	if current {
-		o.out.OnMachineStopped()
-	}
+	o.gate.pass(func() {
+		e := o.e
+		e.mu.Lock()
+		current := e.vm == o.vm && e.in(StateActive, StateGrading)
+		if current {
+			e.state = StateStopped
+		}
+		e.mu.Unlock()
+		if current {
+			o.out.OnMachineStopped()
+		}
+	})
 }
 
 // Start は、具体化したチケットで VM を起動し、故障を注入し、スナップショットを取ってから対話シェルを起動する。
 // 空きのときだけ受け付ける。失敗したら VM を閉じて空きに戻る（docs/design.md 4 章「起動の手順」）。
 func (e *Engine) Start(inst *ticket.Instance, rows, cols int, out Output) error {
 	var cfg Config
+	g := &gate{}
 	ctx, gen, err := e.begin(StateStarting, func() {
-		e.inst, e.out, e.rows, e.cols = inst, out, rows, cols
+		e.inst, e.out, e.rows, e.cols, e.gate = inst, out, rows, cols, g
 		e.hints, e.reports, e.history, e.outcome = 0, 0, nil, ""
 		cfg = e.config()
 	}, StateIdle)
@@ -175,12 +193,12 @@ func (e *Engine) Start(inst *ticket.Instance, rows, cols int, out Output) error 
 
 	vm, snap, err := prepare(ctx, cfg, inst, e.timeouts.Setup)
 	if err == nil {
-		err = vm.StartShell(rows, cols, engineOutput{e, gen, vm, out})
+		err = vm.StartShell(rows, cols, engineOutput{e, vm, out, g})
 	}
 
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.gen != gen { // 起動中に Discard された
+	if e.discarded(gen) { // 起動中に Discard された。口は Discard が閉じた
+		e.mu.Unlock()
 		if vm != nil {
 			vm.Close()
 		}
@@ -188,13 +206,16 @@ func (e *Engine) Start(inst *ticket.Instance, rows, cols int, out Output) error 
 	}
 	e.cancel()
 	if err != nil {
+		e.reset()
+		e.mu.Unlock()
+		g.close()
 		if vm != nil {
 			vm.Close()
 		}
-		e.reset()
 		return err
 	}
 	e.vm, e.snap, e.state = vm, snap, StateActive
+	e.mu.Unlock()
 	return nil
 }
 
@@ -240,22 +261,24 @@ func Vars(inst *ticket.Instance) []Var {
 
 // reset は空きに戻す。e.mu を持って呼ぶ。
 func (e *Engine) reset() {
-	e.state, e.vm, e.snap, e.inst, e.out = StateIdle, nil, nil, nil, nil
+	e.state, e.vm, e.snap, e.inst, e.out, e.gate = StateIdle, nil, nil, nil, nil, nil
 	e.hints, e.reports, e.history, e.outcome = 0, 0, nil, ""
 	e.cancel = nil
 }
 
 // Discard は、今の対応を破棄して空きに戻る。どの状態でも受け付ける。
 // 起動中・採点中・復元中なら、その処理を取り消してから VM を閉じる。
+// 戻った後は、破棄した対応の Output を呼ばない（渡し中の出来事があれば、それが終わるのを待つ）。
 func (e *Engine) Discard() {
 	e.mu.Lock()
-	vm := e.vm
+	vm, g := e.vm, e.gate
 	if e.cancel != nil {
 		e.cancel()
 	}
 	e.gen++
 	e.reset()
 	e.mu.Unlock()
+	g.close()
 	if vm != nil {
 		vm.Close()
 	}
@@ -352,18 +375,20 @@ func (e *Engine) Reset() error {
 	}
 	e.history = append(e.history, ResetMark)
 	snap, cfg, rows, cols, out := e.snap, e.config(), e.rows, e.cols, e.out
-	e.vm = nil
+	old, g := e.gate, &gate{}
+	e.vm, e.gate = nil, g
 	e.mu.Unlock()
+	old.close() // 戻った後に、古いシェルの出来事を届けない
 	vm.Close()
 
 	nvm, err := e.restored(snap, cfg)
 	if err == nil && ctx.Err() == nil {
-		err = nvm.StartShell(rows, cols, engineOutput{e, gen, nvm, out})
+		err = nvm.StartShell(rows, cols, engineOutput{e, nvm, out, g})
 	}
 
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.gen != gen {
+	if e.discarded(gen) { // 口は Discard が閉じた
+		e.mu.Unlock()
 		if nvm != nil {
 			nvm.Close()
 		}
@@ -371,14 +396,16 @@ func (e *Engine) Reset() error {
 	}
 	e.cancel()
 	if err != nil {
+		e.state, e.gate = StateBroken, nil
+		e.mu.Unlock()
+		g.close()
 		if nvm != nil {
 			nvm.Close()
 		}
-		e.state = StateBroken
 		return err
 	}
 	e.vm, e.state = nvm, StateActive
-	// engineOutput は gen と VM で古い VM の出来事を見分ける
+	e.mu.Unlock()
 	return nil
 }
 
@@ -409,6 +436,7 @@ func (e *Engine) Report(causeIDs []string) (ReportResult, error) {
 		return ReportResult{}, ErrStopped
 	}
 	var result ReportResult
+	var g *gate
 	switch {
 	case verr != nil || (res.ExitCode != 0 && res.ExitCode != 1):
 		// 確かめられなかった。原因も確かめず、回数にも数えない
@@ -419,6 +447,7 @@ func (e *Engine) Report(causeIDs []string) (ReportResult, error) {
 		envOK, causeOK := res.ExitCode == 0, inst.CauseOK(causeIDs)
 		if envOK && causeOK {
 			e.state, e.outcome, e.vm = StateFinished, OutcomeResolved, nil
+			g, e.gate = e.gate, nil
 			result = ReportResult{Outcome: OutcomeResolved, Reports: e.reports}
 		} else {
 			e.state = StateActive
@@ -428,6 +457,7 @@ func (e *Engine) Report(causeIDs []string) (ReportResult, error) {
 	finished := e.state == StateFinished
 	e.mu.Unlock()
 	if finished {
+		g.close()
 		vm.Close()
 	}
 	return result, nil
@@ -451,8 +481,11 @@ func (e *Engine) GiveUp() (Review, error) {
 		return Review{}, fmt.Errorf("%w（今: %s）", ErrState, e.state)
 	}
 	e.state, e.outcome, e.vm = StateFinished, OutcomeGaveUp, nil
+	g := e.gate
+	e.gate = nil
 	review := e.review()
 	e.mu.Unlock()
+	g.close()
 	vm.Close()
 	return review, nil
 }

@@ -222,6 +222,9 @@ func (c *Core) Discard() error
 
 - **正解は構造で守る。** `SessionView` と `ReportResult` の型に正解の欄を持たせず、`Review` は終了の状態でなければエラーを返す。UI の作り方に頼らず PRD 3 章「採点の公正さ」を守るため
 - **呼び出しはどれも完了まで戻らない。** Swift はメインスレッド以外から呼ぶ。`TerminalOutput` は Go の goroutine から呼ばれるので、Swift 側で UI のスレッドに移す
+- **シェルを捨てる操作から戻った後は、そのシェルの出来事を `TerminalOutput` に渡さない。** `Discard`・`GiveUp`・解決した `Report` の後は、その対応の `TerminalOutput` を呼ばない。`Reset` の後は、リセット前のシェルの出来事を渡さない。Swift が「破棄の後に遅れて届いた出力」を見分けなくて済むようにするため
+  - 出来事はシェルごとの口を通して渡し、口を閉じる操作は、渡し中の出来事が終わるまで待つ。口は Engine の状態を守る鍵とは別の鍵で守るので、`TerminalOutput` の中から `WriteInput`・`Resize`・`SessionJSON` を呼んでも固まらない
+  - そのかわり、`TerminalOutput` の中から `Start`・`Discard`・`Reset`・`Report`・`GiveUp` を呼んではならない。自分の終わりを自分で待って固まる。この約束は `TerminalOutput` のコメントにも書く
 - **シェルが終了したら、VM が動いている限り、コアが新しいシェルを起動する。** 利用者が `exit` しても環境は残っているので、ターミナルを使えない状態にしないため。ただし、起動して 1 秒以内に終わることが 3 回続いたら（利用者が bash を消した、など）、起動し直すのをやめて `OnMachineStopped` を知らせる。ターミナルを使えないので、リセットで戻ってもらう
 - **同じ seed で始め直す（UC-7）は、Swift が `Discard` と `Start` を続けて呼ぶ。** コアに専用の API は作らない
 - **アクティビティはコアが持たない。** Swift が `OpenHint`・`Reset`・`Report` の結果から組み立てる。保存せず、結果画面にも出さない表示だけの情報なので（PRD 4 章）、正を 2 か所にしないため

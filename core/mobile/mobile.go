@@ -13,6 +13,12 @@ import (
 )
 
 // TerminalOutput は、ゲストのターミナルの出力と出来事を Swift に渡す。Go の goroutine から呼ばれる。
+//
+// Start に渡した TerminalOutput は、Discard・GiveUp から戻った後と、解決した Report から戻った後は呼ばれない。
+// Reset から戻った後は、リセットの前のシェルの出来事は届かない。
+// これらのメソッドは、渡し中の出来事があれば、それが終わるまで戻らない。そのため、TerminalOutput の
+// メソッドの中から Start・Discard・Reset・Report・GiveUp を呼んではならない（自分の終わりを待って固まる）。
+// WriteInput・Resize・SessionJSON は呼んでよい。
 type TerminalOutput interface {
 	OnOutput(data []byte)
 	OnShellRestart()   // シェルが終了し、新しいシェルを起動した
@@ -153,7 +159,7 @@ func (c *Core) Review() (string, error) {
 	return toJSON(r)
 }
 
-// Discard は今の対応を破棄して空きに戻る。
+// Discard は今の対応を破棄して空きに戻る。戻った後は、その対応の TerminalOutput を呼ばない。
 func (c *Core) Discard() error {
 	c.engine.Discard()
 	return nil
