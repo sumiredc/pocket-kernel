@@ -1,4 +1,5 @@
-# PR と main への push で、ワークフロー・Go のモジュール・文書を確かめる。
+# PR と main への push で、ワークフロー・同梱イメージ・Go のモジュール・文書を確かめる。
+# main のルールセットは、すべてのジョブをまとめた CI result だけを必須にする。
 # 外部の action はコミットの SHA で固定し（workflow ジョブで確かめる）、道具も版を固定する。
 name: CI
 
@@ -60,9 +61,41 @@ jobs:
           echo "found: $dirs"
           echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
 
+  # 同梱イメージ base.img を作り、Go のジョブに渡す（docs/design.md 8 章）。
+  # 中身を決めるファイルが変わらなければ、キャッシュから取り出してビルドを飛ばす
+  image:
+    name: Image
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/base.img
+          key: base-img-${{ hashFiles('image/Dockerfile', 'scripts/build-image.sh', 'core/cmd/imagebuild/**', 'core/go.mod', 'core/go.sum') }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: Build base.img
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build-image.sh
+      # キャッシュから取り出したときも、この版の go-linux で読めることを確かめる（docs/design.md 8 章）
+      - name: Check base.img
+        working-directory: core
+        run: go run ./cmd/imagebuild -verify ../build/base.img
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-img
+          path: build/base.img
+          retention-days: 1
+          if-no-files-found: error
+
   go:
     name: Go (${{ matrix.dir }})
-    needs: go-modules
+    needs: [go-modules, image]
     if: needs.go-modules.outputs.dirs != '[]'
     strategy:
       fail-fast: false
@@ -94,7 +127,14 @@ jobs:
         run: go vet ./...
       - name: go build
         run: go build ./...
+      # イメージを使うテストは PK_IMAGE から base.img を読み、無ければ失敗する（docs/design.md 9 章）
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: base-img
+          path: ${{ github.workspace }}/build
       - name: go test
+        env:
+          PK_IMAGE: ${{ github.workspace }}/build/base.img
         run: go test ./...
 
   docs:
@@ -109,3 +149,22 @@ jobs:
           node-version: "24"
       - name: Repository-internal links
         run: node scripts/check-links.mjs
+
+  # main のルールセットが必須にする唯一のチェック。モジュールの増減でジョブの名前が変わっても、必須のチェックを直さずに済む。
+  # if: always() で必ず動かす。前のジョブが失敗しても飛ばされると、飛ばされたチェックはルールセットを通ってしまうため
+  result:
+    name: CI result
+    if: always()
+    needs: [workflow, go-modules, image, go, docs]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')
+          if [ -n "$failed" ]; then
+            echo "::error::成功しなかったジョブがある: $failed"
+            exit 1
+          fi
