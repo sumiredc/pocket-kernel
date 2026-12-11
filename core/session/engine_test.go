@@ -446,3 +446,92 @@ func TestNoOutputAfterDiscardOrReset(t *testing.T) {
 		})
 	}
 }
+
+func gateOf(e *Engine) *gate {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.gate
+}
+
+func isClosed(g *gate) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.closed
+}
+
+// TestGateClosedWhenShellDropped は、シェルを捨てるどの操作でも、そのシェルの口が閉じていることを確かめる。
+// 口が閉じていれば、その後は出来事が渡らない（TestGateCloseWaitsForPass）。
+func TestGateClosedWhenShellDropped(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		state State
+		op    func(t *testing.T, e *Engine)
+	}{
+		"起動中に Discard": {StateStarting, func(t *testing.T, e *Engine) { e.Discard() }},
+		"復元中に Discard": {StateRestoring, func(t *testing.T, e *Engine) { e.Discard() }},
+		"対応中に Discard": {StateActive, func(t *testing.T, e *Engine) { e.Discard() }},
+		"GiveUp": {StateActive, func(t *testing.T, e *Engine) {
+			if _, err := e.GiveUp(); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"解決した Report": {StateActive, func(t *testing.T, e *Engine) {
+			setVerify(t, e, "0")
+			if r, err := e.Report([]string{"a"}); err != nil || r.Outcome != OutcomeResolved {
+				t.Fatalf("Report = %+v, %v", r, err)
+			}
+		}},
+		"Reset（前のシェルの口）": {StateActive, func(t *testing.T, e *Engine) {
+			if err := e.Reset(); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := engineIn(t, c.state)
+			g := gateOf(e)
+			if g == nil {
+				t.Fatal("口が無い")
+			}
+			c.op(t, e)
+			if !isClosed(g) {
+				t.Fatal("捨てたシェルの口が開いたまま")
+			}
+			if ng := gateOf(e); ng != nil && isClosed(ng) {
+				t.Fatal("今のシェルの口が閉じている")
+			}
+			e.Discard()
+		})
+	}
+}
+
+// TestStopFoundByReportNotifiesOnce は、採点の途中で VM が止まったとき、
+// Report が ErrStopped を返し、OnMachineStopped がちょうど 1 回届くことを確かめる。
+func TestStopFoundByReportNotifiesOnce(t *testing.T) {
+	t.Parallel()
+	for i := 0; i < 3; i++ {
+		e, rec := startEngine(t)
+		setVerify(t, e, "sleep")
+		e.mu.Lock()
+		vm := e.vm
+		e.mu.Unlock()
+		done := make(chan error)
+		go func() { _, err := e.Report([]string{"a"}); done <- err }()
+		waitState(t, e, StateGrading)
+		go vm.RunScript(context.Background(), nil, "poweroff -f")
+		if err := <-done; !errors.Is(err, ErrStopped) {
+			t.Fatalf("Report のエラー = %v", err)
+		}
+		rec.waitFor(t, "OnMachineStopped", func(_ string, _, stopped int) bool { return stopped >= 1 })
+		time.Sleep(time.Second) // シェルの側の知らせが遅れて来ないか待つ
+		rec.mu.Lock()
+		n := rec.stopped
+		rec.mu.Unlock()
+		if n != 1 {
+			t.Fatalf("OnMachineStopped が %d 回届いた", n)
+		}
+		e.Discard()
+	}
+}

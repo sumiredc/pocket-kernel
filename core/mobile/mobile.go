@@ -14,11 +14,13 @@ import (
 
 // TerminalOutput は、ゲストのターミナルの出力と出来事を Swift に渡す。Go の goroutine から呼ばれる。
 //
-// Start に渡した TerminalOutput は、Discard・GiveUp から戻った後と、解決した Report から戻った後は呼ばれない。
-// Reset から戻った後は、リセットの前のシェルの出来事は届かない。
+// Start に渡した TerminalOutput は、Start がエラーを返した後、Discard・GiveUp から戻った後、
+// 解決した Report から戻った後は呼ばれない。Reset から戻った後は、リセットの前のシェルの出来事は届かない。
+// VM が止まったことは、採点の途中で分かったとき（Report が ErrStopped を返すとき）も含めて、
+// OnMachineStopped で 1 回だけ知らせる。
 // これらのメソッドは、渡し中の出来事があれば、それが終わるまで戻らない。そのため、TerminalOutput の
 // メソッドの中から Start・Discard・Reset・Report・GiveUp を呼んではならない（自分の終わりを待って固まる）。
-// WriteInput・Resize・SessionJSON は呼んでよい。
+// WriteInput・Resize・SessionJSON は呼んでよい。ただし受け取る処理は長く止めない（大きな入力は別のスレッドに渡す）。
 type TerminalOutput interface {
 	OnOutput(data []byte)
 	OnShellRestart()   // シェルが終了し、新しいシェルを起動した

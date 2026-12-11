@@ -431,8 +431,14 @@ func (e *Engine) Report(causeIDs []string) (ReportResult, error) {
 	}
 	e.cancel()
 	if errors.Is(verr, ErrStopped) || e.state == StateStopped {
+		// 採点で止まったと分かったときも、シェルからの知らせと同じく OnMachineStopped を 1 回だけ渡す。
+		// シェルが先に知らせていれば（状態が停止なら）渡さない。後から来るシェルの知らせは、状態が停止なので渡らない
+		notify, g, out := e.state == StateGrading, e.gate, e.out
 		e.state = StateStopped
 		e.mu.Unlock()
+		if notify {
+			g.pass(out.OnMachineStopped)
+		}
 		return ReportResult{}, ErrStopped
 	}
 	var result ReportResult
