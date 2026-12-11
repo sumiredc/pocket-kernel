@@ -87,16 +87,24 @@ func (e *Engine) config() Config {
 }
 
 // begin は長い処理を始める。from のどれかの状態なら to に移し、取り消し用の context を返す。
-func (e *Engine) begin(to State, from ...State) (context.Context, uint64, error) {
+// setup は、状態を移すのと同じロックの中で、移す前に呼ぶ。途中の状態を View などに見せないため。
+func (e *Engine) begin(to State, setup func(), from ...State) (context.Context, uint64, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !e.in(from...) {
 		return nil, 0, fmt.Errorf("%w（今: %s）", ErrState, e.state)
 	}
+	// setup は移す前の状態を読めるよう、状態を移す前に呼ぶ
+	if setup != nil {
+		setup()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e.state, e.cancel = to, cancel
 	return ctx, e.gen, nil
 }
+
+// discarded は、gen の処理の途中で Discard されたかを返す。e.mu を持って呼ぶ。
+func (e *Engine) discarded(gen uint64) bool { return e.gen != gen }
 
 // in は今の状態が states のどれかかを返す。e.mu を持って呼ぶ。
 func (e *Engine) in(states ...State) bool {
@@ -123,6 +131,7 @@ func (o engineOutput) current() bool {
 	return o.e.gen == o.gen
 }
 
+// OnOutput は gen を確かめてからロックの外で渡すので、Discard の直後に 1 回分の出力が届くことはある。
 func (o engineOutput) OnOutput(p []byte) {
 	if o.current() {
 		o.out.OnOutput(p)
@@ -151,15 +160,15 @@ func (o engineOutput) OnMachineStopped() {
 // Start は、具体化したチケットで VM を起動し、故障を注入し、スナップショットを取ってから対話シェルを起動する。
 // 空きのときだけ受け付ける。失敗したら VM を閉じて空きに戻る（docs/design.md 4 章「起動の手順」）。
 func (e *Engine) Start(inst *ticket.Instance, rows, cols int, out Output) error {
-	ctx, gen, err := e.begin(StateStarting, StateIdle)
+	var cfg Config
+	ctx, gen, err := e.begin(StateStarting, func() {
+		e.inst, e.out, e.rows, e.cols = inst, out, rows, cols
+		e.hints, e.reports, e.history, e.outcome = 0, 0, nil, ""
+		cfg = e.config()
+	}, StateIdle)
 	if err != nil {
 		return err
 	}
-	e.mu.Lock()
-	e.inst, e.out, e.rows, e.cols = inst, out, rows, cols
-	e.hints, e.reports, e.history, e.outcome = 0, 0, nil, ""
-	cfg := e.config()
-	e.mu.Unlock()
 
 	vm, snap, err := prepare(ctx, cfg, inst, e.timeouts.Setup)
 	if err == nil {
@@ -306,7 +315,8 @@ func (e *Engine) liveVM() *VM {
 }
 
 // collectHistory は履歴を回収して、メモリの末尾に足す。止まった VM からは回収できないので、黙って飛ばす。
-func (e *Engine) collectHistory(ctx context.Context, vm *VM) {
+// 回収の間に Discard されていたら、次の対応の履歴に混ぜないよう捨てる。
+func (e *Engine) collectHistory(ctx context.Context, vm *VM, gen uint64) {
 	hctx, cancel := context.WithTimeout(ctx, e.timeouts.History)
 	defer cancel()
 	lines, err := vm.CollectHistory(hctx)
@@ -314,27 +324,29 @@ func (e *Engine) collectHistory(ctx context.Context, vm *VM) {
 		return
 	}
 	e.mu.Lock()
-	e.history = append(e.history, lines...)
+	if !e.discarded(gen) {
+		e.history = append(e.history, lines...)
+	}
 	e.mu.Unlock()
 }
 
 // Reset は VM を閉じ、スナップショットから開始直後の環境に戻す。対応中・停止のときだけ受け付ける。
 // 復元に失敗したら「壊れた」になる。ヒント・報告回数・履歴は残る（PRD UC-4）。
 func (e *Engine) Reset() error {
-	e.mu.Lock()
-	prev := e.state
-	e.mu.Unlock()
-	ctx, gen, err := e.begin(StateRestoring, StateActive, StateStopped)
+	var prev State
+	var vm *VM
+	ctx, gen, err := e.begin(StateRestoring, func() { prev, vm = e.state, e.vm }, StateActive, StateStopped)
 	if err != nil {
 		return err
 	}
-	e.mu.Lock()
-	vm := e.vm
-	e.mu.Unlock()
 	if prev == StateActive {
-		e.collectHistory(ctx, vm)
+		e.collectHistory(ctx, vm, gen)
 	}
 	e.mu.Lock()
+	if e.discarded(gen) { // 回収の間に Discard された。VM は Discard が閉じた
+		e.mu.Unlock()
+		return fmt.Errorf("session: 復元中に破棄された: %w", context.Canceled)
+	}
 	e.history = append(e.history, ResetMark)
 	snap, cfg, rows, cols, out := e.snap, e.config(), e.rows, e.cols, e.out
 	e.vm = nil
@@ -370,15 +382,14 @@ func (e *Engine) Reset() error {
 // Report は verify.sh で環境の復旧を確かめ、確かめられたときだけ原因も確かめる（docs/design.md 5 章）。
 // 対応中のときだけ受け付ける。
 func (e *Engine) Report(causeIDs []string) (ReportResult, error) {
-	ctx, gen, err := e.begin(StateGrading, StateActive)
+	var vm *VM
+	var inst *ticket.Instance
+	ctx, gen, err := e.begin(StateGrading, func() { vm, inst = e.vm, e.inst }, StateActive)
 	if err != nil {
 		return ReportResult{}, err
 	}
-	e.mu.Lock()
-	vm, inst := e.vm, e.inst
-	e.mu.Unlock()
 
-	e.collectHistory(ctx, vm)
+	e.collectHistory(ctx, vm, gen)
 	vctx, cancel := context.WithTimeout(ctx, e.timeouts.Verify)
 	res, verr := vm.RunScript(vctx, Vars(inst), inst.Ticket.Scripts.Verify)
 	cancel()
@@ -426,13 +437,13 @@ func (e *Engine) GiveUp() (Review, error) {
 		defer e.mu.Unlock()
 		return Review{}, fmt.Errorf("%w（今: %s）", ErrState, e.state)
 	}
-	vm, active := e.vm, e.state == StateActive
+	vm, active, gen := e.vm, e.state == StateActive, e.gen
 	e.mu.Unlock()
 	if active {
-		e.collectHistory(context.Background(), vm)
+		e.collectHistory(context.Background(), vm, gen)
 	}
 	e.mu.Lock()
-	if !e.in(StateActive, StateStopped) || e.vm != vm {
+	if e.discarded(gen) || !e.in(StateActive, StateStopped) || e.vm != vm {
 		defer e.mu.Unlock()
 		return Review{}, fmt.Errorf("%w（今: %s）", ErrState, e.state)
 	}

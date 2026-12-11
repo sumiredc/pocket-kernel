@@ -314,3 +314,32 @@ func TestReviewHistoryWithResetMark(t *testing.T) {
 		t.Fatalf("終了後の Review: %v %+v", err, again)
 	}
 }
+
+// TestDiscardWhileRestoring は、復元中の Discard が復元を取り消して空きに戻り、
+// 古い Reset が空きの Engine に何も書き込まないことを確かめる。
+func TestDiscardWhileRestoring(t *testing.T) {
+	t.Parallel()
+	for i := 0; i < 5; i++ {
+		e, _ := startEngine(t)
+		release := make(chan struct{})
+		e.restored = func(s *linux.Snapshot, c Config) (*VM, error) {
+			<-release
+			return Restore(s, c)
+		}
+		done := make(chan error)
+		go func() { done <- e.Reset() }()
+		waitState(t, e, StateRestoring)
+		e.Discard()
+		close(release)
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("取り消された Reset のエラー = %v", err)
+		}
+		wantState(t, e, StateIdle)
+		e.mu.Lock()
+		leftover := e.vm != nil || e.inst != nil || len(e.history) != 0
+		e.mu.Unlock()
+		if leftover {
+			t.Fatal("空きの Engine に古い対応の情報が残った")
+		}
+	}
+}

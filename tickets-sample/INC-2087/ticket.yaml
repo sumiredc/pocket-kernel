@@ -48,6 +48,7 @@ variants:
     hints:
       - アプリのログには、どのポートへの接続が失敗したと出ていますか？
       - "`ss -ltn` で DB がどのポートで待ち受けているかを確かめましょう"
+      - アプリの設定 /etc/app/app.conf の接続先を見てみましょう
     explanation: |
       /etc/app/app.conf の DB_PORT が、DB の待ち受けている {{.db_port}} と違うポートになっていました。
     steps: |

@@ -246,6 +246,10 @@ func (t *Ticket) validate(dirName string) error {
 		if len(v.Hints) < 1 || len(v.Hints) > 3 {
 			fail("variants.%s: hints は 1〜3 段階", v.ID)
 		}
+		// ヒントの段階数は開く前から見えるので、variant ごとに変えると種類が分かってしまう（docs/design.md 2.1）
+		if len(v.Hints) != len(t.Variants[0].Hints) {
+			fail("variants.%s: hints の段階数を、すべての variant で揃える", v.ID)
+		}
 		if v.Explanation == "" || v.Steps == "" {
 			fail("variants.%s: explanation と steps が要る", v.ID)
 		}
@@ -262,8 +266,10 @@ func (t *Ticket) validate(dirName string) error {
 		} else {
 			t.templates = tpl
 			// 参照先が無いテンプレートを、読み込みの時点で見つける
-			if _, err := t.render(t.sampleParams(), &t.Variants[0]); err != nil {
-				fail("%v", err)
+			for i := range t.Variants {
+				if _, err := t.render(t.sampleParams(), &t.Variants[i]); err != nil {
+					fail("%v", err)
+				}
 			}
 		}
 	}

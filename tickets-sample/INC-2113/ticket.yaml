@@ -33,6 +33,7 @@ variants:
     hints:
       - "`df` と `du` で、見えているファイルの合計と使用量を比べてみましょう"
       - 削除されたファイルを開いているプロセスは、`lsof +L1` で探せます
+      - 開いたままのファイルは、`/proc/<PID>/fd/` から中身を空にできます
     explanation: |
       app-writer が app.log を開いたまま書き続けていたため、ファイルを削除しても
       プロセスが閉じるまで領域が解放されていませんでした。
@@ -58,4 +59,4 @@ variants:
 
 reproducible_paths:
   - /usr/local/bin/app-writer
-  - /var/log/app/.cache
+  - /var/log/app

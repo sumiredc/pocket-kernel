@@ -103,6 +103,8 @@ func TestValidate(t *testing.T) {
 		"ヒントが 4 段階":             {"hints: [ヒント 1, ヒント 2, ヒント 3]\n    explanation: 解説 one", "hints: [1, 2, 3, 4]\n    explanation: 解説 one"},
 		"id がディレクトリ名と違う":        {"id: TST-1", "id: TST-9"},
 		"params の choice と int": {`word: { choice: ["alpha", "beta"] }`, `word: { choice: ["a"], int: [1, 2] }`},
+		"2 つ目の variant のテンプレートの参照先が無い": {"explanation: 解説 two", "explanation: \"{{.nothing}}\""},
+		"ヒントの段階数が variant で違う":         {"hints: [ヒント 1, ヒント 2, ヒント 3]\n    explanation: 解説 two", "hints: [ヒント 1, ヒント 2]\n    explanation: 解説 two"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

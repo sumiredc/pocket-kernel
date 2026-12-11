@@ -218,26 +218,55 @@ func checkSeed(t *testing.T, im *session.Image, inst *ticket.Instance) {
 }
 
 // fingerprint は reproducible_paths の下のファイルの中身を、パスごとのハッシュにする。
+// どれかのパスが無ければ失敗させる。
 func fingerprint(t *testing.T, vm *session.VM, paths []string) string {
 	var quoted []string
 	for _, p := range paths {
 		quoted = append(quoted, shellQuote(p))
 	}
-	return probe(t, vm, "find "+strings.Join(quoted, " ")+" -type f -exec sha256sum {} + | sort")
+	list := strings.Join(quoted, " ")
+	return probe(t, vm, "for p in "+list+`; do [ -e "$p" ] || { echo "reproducible_paths の $p が無い" >&2; exit 1; }; done
+find `+list+" -type f -exec sha256sum {} + | sort")
 }
 
-// TestSameSeedSameContent は、同じ seed で 2 回起動すると、内容（SessionView）と
+// seedPerVariant は、variant ごとに、それが選ばれる最初の seed を返す。
+func seedPerVariant(t *testing.T, tk *ticket.Ticket) map[string]int64 {
+	t.Helper()
+	m := map[string]int64{}
+	for seed := int64(1); seed <= maxSeed && len(m) < len(tk.Variants); seed++ {
+		inst, _ := tk.Instantiate(seed)
+		if _, ok := m[inst.Variant.ID]; !ok {
+			m[inst.Variant.ID] = seed
+		}
+	}
+	if len(m) < len(tk.Variants) {
+		t.Fatalf("選ばれない variant がある: %v", m)
+	}
+	return m
+}
+
+// TestSameSeedSameContent は、variant ごとに、同じ seed で 2 回起動すると、具体化した内容と
 // reproducible_paths の下のファイルが一致することを確かめる（PRD 3 章の再現性）。
 func TestSameSeedSameContent(t *testing.T) {
 	im := openImage(t)
 	for _, tk := range loadTickets(t) {
-		t.Run(tk.ID, func(t *testing.T) {
-			t.Parallel()
-			a, err := tk.Instantiate(7)
+		for variant, seed := range seedPerVariant(t, tk) {
+			t.Run(fmt.Sprintf("%s/seed-%d-%s", tk.ID, seed, variant), func(t *testing.T) {
+				t.Parallel()
+				sameContent(t, im, tk, seed)
+			})
+		}
+	}
+}
+
+func sameContent(t *testing.T, im *session.Image, tk *ticket.Ticket, seed int64) {
+	{
+		{
+			a, err := tk.Instantiate(seed)
 			if err != nil {
 				t.Fatal(err)
 			}
-			b, _ := tk.Instantiate(7)
+			b, _ := tk.Instantiate(seed)
 			if !reflect.DeepEqual(a, b) {
 				t.Fatal("同じ seed で具体化した内容が違う")
 			}
@@ -257,7 +286,7 @@ func TestSameSeedSameContent(t *testing.T) {
 			if prints[0] != prints[1] {
 				t.Fatalf("同じ seed でファイルが違う:\n%s\n---\n%s", prints[0], prints[1])
 			}
-		})
+		}
 	}
 }
 
@@ -268,7 +297,7 @@ func (discard) OnOutput([]byte)   {}
 func (discard) OnShellRestart()   {}
 func (discard) OnMachineStopped() {}
 
-// TestSessionViewHasNoAnswer は、Swift が受け取る SessionView の JSON に、
+// TestSessionViewHasNoAnswer は、variant ごとに、Swift が受け取る SessionView の JSON に、
 // 正解・解説・模範手順・variant の id が無いことを確かめる（PRD 3 章の採点の公正さ）。
 func TestSessionViewHasNoAnswer(t *testing.T) {
 	openImage(t)
@@ -278,7 +307,8 @@ func TestSessionViewHasNoAnswer(t *testing.T) {
 	}
 	allowed := []string{"causes", "difficulty", "genre", "hint_total", "hints", "host", "id", "received_minutes", "reporter", "reports", "seed", "source", "state", "symptom", "target_minutes", "title"}
 	for _, tk := range loadTickets(t) {
-		for seed := int64(1); seed <= 3; seed++ {
+		hintTotals := map[float64]bool{}
+		for _, seed := range seedPerVariant(t, tk) {
 			inst, _ := tk.Instantiate(seed)
 			view, err := core.Start(tk.ID, seed, 24, 80, discard{})
 			if err != nil {
@@ -296,6 +326,7 @@ func TestSessionViewHasNoAnswer(t *testing.T) {
 			if err := json.Unmarshal([]byte(view), &m); err != nil {
 				t.Fatal(err)
 			}
+			hintTotals[m["hint_total"].(float64)] = true
 			var keys []string
 			for k := range m {
 				keys = append(keys, k)
@@ -309,6 +340,10 @@ func TestSessionViewHasNoAnswer(t *testing.T) {
 					t.Errorf("%s seed %d: SessionView に答えがある: %q", tk.ID, seed, secret)
 				}
 			}
+		}
+		// ヒントの段階数が variant で違うと、開く前から種類が分かる
+		if len(hintTotals) != 1 {
+			t.Errorf("%s: hint_total が variant で違う: %v", tk.ID, hintTotals)
 		}
 	}
 }
