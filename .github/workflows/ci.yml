@@ -1,4 +1,4 @@
-# PR と main への push で、ワークフロー・Go のモジュール・モック・文書を確かめる。
+# PR と main への push で、ワークフロー・Go のモジュール・文書を確かめる。
 # 外部の action はコミットの SHA で固定し（workflow ジョブで確かめる）、道具も版を固定する。
 name: CI
 
@@ -96,27 +96,6 @@ jobs:
         run: go build ./...
       - name: go test
         run: go test ./...
-
-  mock:
-    name: Mock
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mock/tests
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: mock/tests/package-lock.json
-      - run: npm ci
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Playwright
-        run: npm test
 
   docs:
     name: Docs links

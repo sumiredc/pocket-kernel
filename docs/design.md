@@ -54,7 +54,7 @@ flowchart TB
 | `image/` | 同梱イメージの Dockerfile |
 | `tickets-sample/` | 公開してよい見本のチケット。開発とテストに使う |
 | `scripts/` | イメージと `.xcframework` を作るスクリプト、文書のリンクを確かめるスクリプト |
-| `mock/` | 画面の見た目と流れを示す HTML のモック。`mock/tests/` にその通しテスト（Playwright） |
+| `mock/` | 画面の見た目と流れを示す HTML のモック。テストは持たない |
 | `spikes/` | 技術検証。製品のコードからは参照しない |
 | `.github/` | CI（GitHub Actions）と Dependabot の設定 |
 

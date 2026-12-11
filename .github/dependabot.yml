@@ -6,7 +6,3 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  - package-ecosystem: npm
-    directory: /mock/tests
-    schedule:
-      interval: weekly
