@@ -1,0 +1,160 @@
+// Package mobile は Swift に見せるコアの API（docs/design.md 3 章）。gomobile bind で .xcframework にする。
+// 引数と戻り値は、gomobile が扱える基本型・[]byte・JSON 文字列・インターフェースに限る。
+// 正解を含む情報は、解決するかギブアップするまで返さない。
+package mobile
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/sumiredc/pocket-kernel/core/session"
+	"github.com/sumiredc/pocket-kernel/core/ticket"
+)
+
+// TerminalOutput は、ゲストのターミナルの出力と出来事を Swift に渡す。Go の goroutine から呼ばれる。
+type TerminalOutput interface {
+	OnOutput(data []byte)
+	OnShellRestart()   // シェルが終了し、新しいシェルを起動した
+	OnMachineStopped() // VM が止まった（docs/design.md 4 章の「停止」）
+}
+
+// guestMemory はゲストの RAM。仮の値で、Phase 2 の実機計測の後に決める（PRD Q-08）。
+const guestMemory = 256 << 20
+
+// Core はアプリに 1 つだけ作る。VM は同時に 1 台しか動かさない。
+type Core struct {
+	image   *session.Image
+	tickets map[string]*ticket.Ticket
+	order   []*ticket.Ticket
+	engine  *session.Engine
+}
+
+// NewCore は同梱イメージとチケットのディレクトリを読む。
+// イメージを読めなければ、oci.Read のエラーを包んで返す（違う版の go-linux で作ったイメージなど。docs/design.md 8 章）。
+func NewCore(imagePath, ticketsDir string) (*Core, error) {
+	ts, err := ticket.LoadAll(ticketsDir)
+	if err != nil {
+		return nil, err
+	}
+	image, err := session.OpenImage(imagePath)
+	if err != nil {
+		return nil, err
+	}
+	c := &Core{image: image, tickets: map[string]*ticket.Ticket{}, order: ts,
+		engine: session.NewEngine(image, guestMemory, session.DefaultTimeouts)}
+	for _, t := range ts {
+		c.tickets[t.ID] = t
+	}
+	return c, nil
+}
+
+// listItem は一覧に出す項目（docs/design.md 2.1 の id〜target_minutes）。
+type listItem struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Source          string `json:"source"`
+	Reporter        string `json:"reporter"`
+	Host            string `json:"host"`
+	ReceivedMinutes int    `json:"received_minutes"`
+	Difficulty      string `json:"difficulty"`
+	Genre           string `json:"genre"`
+	TargetMinutes   [2]int `json:"target_minutes"`
+}
+
+func toJSON(v any) (string, error) {
+	b, err := json.Marshal(v)
+	return string(b), err
+}
+
+// ListTicketsJSON は一覧に出す項目だけを、番号の順に返す。
+func (c *Core) ListTicketsJSON() (string, error) {
+	items := make([]listItem, 0, len(c.order))
+	for _, t := range c.order {
+		items = append(items, listItem{t.ID, t.Title, t.Source, t.Reporter, t.Host, t.ReceivedMinutes, t.Difficulty, t.Genre, t.TargetMinutes})
+	}
+	return toJSON(items)
+}
+
+// Start は対応を始め、SessionView を返す。空きのときだけ受け付ける。
+func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOutput) (string, error) {
+	t, ok := c.tickets[ticketID]
+	if !ok {
+		return "", fmt.Errorf("mobile: チケット %q が無い", ticketID)
+	}
+	if out == nil {
+		return "", errors.New("mobile: TerminalOutput が無い")
+	}
+	inst, err := t.Instantiate(seed)
+	if err != nil {
+		return "", err
+	}
+	if err := c.engine.Start(inst, rows, cols, out); err != nil {
+		return "", err
+	}
+	return c.SessionJSON()
+}
+
+// SessionJSON は今の SessionView を返す。一覧から対応に戻るときに使う。
+func (c *Core) SessionJSON() (string, error) {
+	v, err := c.engine.View()
+	if err != nil {
+		return "", err
+	}
+	return toJSON(v)
+}
+
+// OpenHint は次の段階のヒントを開き、SessionView を返す。
+func (c *Core) OpenHint() (string, error) {
+	v, err := c.engine.OpenHint()
+	if err != nil {
+		return "", err
+	}
+	return toJSON(v)
+}
+
+// WriteInput はターミナルへの入力を渡す。
+func (c *Core) WriteInput(data []byte) error { return c.engine.WriteInput(data) }
+
+// Resize はターミナルの大きさを変える。
+func (c *Core) Resize(rows, cols int) error { return c.engine.Resize(rows, cols) }
+
+// Reset は開始直後の環境に戻す。
+func (c *Core) Reset() error { return c.engine.Reset() }
+
+// Report は、選んだ根本原因の id の JSON 配列（例: ["semicolon"]）で解決を報告し、ReportResult を返す。
+func (c *Core) Report(causeIDsJSON string) (string, error) {
+	var ids []string
+	if err := json.Unmarshal([]byte(causeIDsJSON), &ids); err != nil {
+		return "", fmt.Errorf("mobile: 選んだ原因は id の JSON 配列で渡す: %w", err)
+	}
+	r, err := c.engine.Report(ids)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(r)
+}
+
+// GiveUp は対応を終え、Review を返す。
+func (c *Core) GiveUp() (string, error) {
+	r, err := c.engine.GiveUp()
+	if err != nil {
+		return "", err
+	}
+	return toJSON(r)
+}
+
+// Review は終了した対応の Review を返す。終了の状態でなければエラー。
+func (c *Core) Review() (string, error) {
+	r, err := c.engine.Review()
+	if err != nil {
+		return "", err
+	}
+	return toJSON(r)
+}
+
+// Discard は今の対応を破棄して空きに戻る。
+func (c *Core) Discard() error {
+	c.engine.Discard()
+	return nil
+}
