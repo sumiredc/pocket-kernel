@@ -1,7 +1,8 @@
 set -e
-pid=$(pgrep -f /usr/local/bin/app-writer | head -n 1)
-: > "/proc/$pid/fd/3"
-for p in $(pgrep sleep); do
-  [ -e "/proc/$p/fd/3" ] && : > "/proc/$p/fd/3" || true
+# アプリが開いたままの、削除された app.log を空にする。fd の番号は決め打ちせず、指す先で探す
+for fd in /proc/[0-9]*/fd/*; do
+  case "$(readlink "$fd" 2>/dev/null)" in
+  "/var/log/app/app.log (deleted)") : > "$fd" ;;
+  esac
 done
 rm -rf /var/log/app/.cache

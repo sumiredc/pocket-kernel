@@ -40,7 +40,7 @@ variants:
     steps: |
       1. `df -h /var/log/app` と `du -sh /var/log/app` で、使用量と見えるファイルの合計が違うことを確かめる
       2. `lsof +L1` で、削除された app.log を開いているプロセス（app-writer）を見つける
-      3. `: > /proc/<PID>/fd/<FD>` で中身を空にする（またはプロセスを再起動して開き直させる）
+      3. `ls -l /proc/<PID>/fd` で app.log を指す fd を見つけ、`: > /proc/<PID>/fd/<FD>` で中身を空にする（またはプロセスを再起動して開き直させる）
       4. `df -h /var/log/app` で空き容量が戻ったことを確かめる
   - id: deleted-and-dump
     correct: [deleted-open, hidden-dump]

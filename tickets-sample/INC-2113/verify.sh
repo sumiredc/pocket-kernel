@@ -4,7 +4,13 @@ grep -q '^tmpfs /var/log/app tmpfs .*size=32768k' /proc/mounts || exit 1
 [ "$(grep -c ' /var/log/app ' /proc/mounts)" = 1 ] || exit 1
 pid=$(pgrep -f /usr/local/bin/app-writer | head -n 1)
 [ -n "$pid" ] || exit 1
-size=$(stat -L -c %s "/proc/$pid/fd/3" 2>/dev/null)
-[ "${size:-99999999}" -lt 1048576 ] || exit 1
+for fd in /proc/"$pid"/fd/*; do
+  case "$(readlink "$fd" 2>/dev/null)" in
+  /var/log/app/app.log*)
+    size=$(stat -L -c %s "$fd" 2>/dev/null)
+    [ "${size:-99999999}" -lt 1048576 ] || exit 1
+    ;;
+  esac
+done
 avail=$(df -k /var/log/app 2>/dev/null | awk 'NR == 2 { print $4 }')
 [ "${avail:-0}" -ge $((24 * 1024)) ] || exit 1
