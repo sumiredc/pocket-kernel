@@ -13,3 +13,5 @@ struct PocketKernelApp: App {
         }
     }
 }
+
+let broken: Int = "not an int"
