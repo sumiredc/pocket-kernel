@@ -1,0 +1,71 @@
+id: INC-2041
+title: Nginx が応答しない
+source: alert
+reporter: 監視システム
+host: web-01
+received_minutes: 12
+difficulty: easy
+genre: service
+target_minutes: [1, 3]
+
+params:
+  port: { choice: ["8080", "3000", "5000", "8888"] }
+  workers: { int: [2, 4] }
+
+symptom: |
+  監視から localhost:{{.port}} への HTTP 応答が無いとアラートが来ています。
+  web-01 の Nginx を確認し、サービスを復旧してください。
+
+causes:
+  - id: semicolon
+    text: 設定ファイルの listen 行末のセミコロンが抜け、nginx が起動できない
+  - id: log-path
+    text: 設定ファイルが存在しないディレクトリをログの出力先に指定し、nginx が起動できない
+  - id: port-in-use
+    text: 別のプロセスが {{.port}} 番ポートを使っていて、nginx が待ち受けられない
+  - id: docroot
+    text: ドキュメントルートのファイルが消え、nginx が 404 を返している
+
+variants:
+  - id: missing-semicolon
+    correct: [semicolon]
+    hints:
+      - nginx のプロセスは動いていますか？
+      - "`nginx -t` で設定ファイルを検査してみましょう"
+    explanation: |
+      /etc/nginx/http.d/default.conf の `listen {{.port}}` の行末にセミコロンが無く、
+      次の行の server_name までが 1 つの指示として読まれて、nginx が起動に失敗していました。
+    steps: |
+      1. `ps aux | grep nginx` で nginx が動いていないことを確かめる
+      2. `nginx -t` で設定ファイルのエラーと行番号を確かめる
+      3. `listen {{.port}}` の行末に `;` を足す
+      4. `nginx` で起動し、`curl -s localhost:{{.port}}` で応答を確かめる
+  - id: bad-log-path
+    correct: [log-path]
+    hints:
+      - nginx のプロセスは動いていますか？
+      - "`nginx -t` で設定ファイルを検査してみましょう"
+    explanation: |
+      server ブロックの error_log が、存在しないディレクトリ /var/log/nginx-app/ を指していて、
+      nginx がログのファイルを開けずに起動に失敗していました。
+    steps: |
+      1. `nginx -t` で `open() "/var/log/nginx-app/error.log" failed` を確かめる
+      2. `mkdir -p /var/log/nginx-app` でディレクトリを作る（または error_log の行を直す）
+      3. `nginx` で起動し、`curl -s localhost:{{.port}}` で応答を確かめる
+  - id: port-squatter
+    correct: [port-in-use]
+    hints:
+      - nginx のプロセスは動いていますか？
+      - "`ss -ltnp` で {{.port}} 番ポートを誰が使っているかを確かめましょう"
+    explanation: |
+      デバッグ用に起動したまま残っていた nc が {{.port}} 番ポートで待ち受けていて、
+      nginx が同じポートで待ち受けられずに起動に失敗していました。
+    steps: |
+      1. `nginx -t` は成功するのに `nginx` が `Address in use` で失敗することを確かめる
+      2. `ss -ltnp` で {{.port}} 番ポートを使っているプロセス（nc）を見つける
+      3. そのプロセスを `kill` で止める
+      4. `nginx` で起動し、`curl -s localhost:{{.port}}` で応答を確かめる
+
+reproducible_paths:
+  - /etc/nginx/http.d
+  - /var/www/app

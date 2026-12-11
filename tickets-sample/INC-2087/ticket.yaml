@@ -1,0 +1,76 @@
+id: INC-2087
+title: DB に接続できない
+source: inquiry
+reporter: アプリ開発チーム 佐藤
+host: app-01
+received_minutes: 25
+difficulty: medium
+genre: network
+target_minutes: [3, 7]
+
+params:
+  db_port: { choice: ["5432", "5433", "6432"] }
+  wrong_octet: { int: [2, 9] }
+
+symptom: |
+  app-01 のアプリから DB（db.internal:{{.db_port}}）に接続できず、
+  /var/log/app/app.log に接続エラーが出続けているそうです。
+  アプリの設定は /etc/app/app.conf です。原因を調べて、接続できる状態に戻してください。
+
+causes:
+  - id: hosts
+    text: db.internal が、DB の待ち受けていないアドレスに名前解決されている
+  - id: port
+    text: アプリの設定の接続先ポートが、DB の待ち受けているポートと違う
+  - id: db-down
+    text: DB のプロセスが止まっている
+  - id: firewall
+    text: パケットフィルタが DB への接続を遮断している
+
+variants:
+  - id: wrong-hosts
+    correct: [hosts]
+    hints:
+      - アプリのログには、どのアドレスへの接続が失敗したと出ていますか？
+      - "`getent hosts db.internal` で名前解決の結果を確かめましょう"
+      - /etc/hosts を見てみましょう
+    explanation: |
+      /etc/hosts で db.internal が 127.0.0.{{.wrong_octet}} を指していて、
+      DB が待ち受けている 127.0.0.1 とは違うアドレスに接続していました。
+    steps: |
+      1. `tail /var/log/app/app.log` で接続先とエラーを確かめる
+      2. `ss -ltn` で DB が 127.0.0.1:{{.db_port}} で待ち受けていることを確かめる
+      3. `getent hosts db.internal` で、名前解決の結果が違うことを確かめる
+      4. /etc/hosts の db.internal の行を 127.0.0.1 に直す
+      5. `nc -z db.internal {{.db_port}}` で接続を確かめる
+  - id: wrong-port
+    correct: [port]
+    hints:
+      - アプリのログには、どのポートへの接続が失敗したと出ていますか？
+      - "`ss -ltn` で DB がどのポートで待ち受けているかを確かめましょう"
+      - アプリの設定 /etc/app/app.conf の接続先を見てみましょう
+    explanation: |
+      /etc/app/app.conf の DB_PORT が、DB の待ち受けている {{.db_port}} と違うポートになっていました。
+    steps: |
+      1. `tail /var/log/app/app.log` で接続先のポートを確かめる
+      2. `ss -ltn` で DB が待ち受けているポート（{{.db_port}}）を確かめる
+      3. /etc/app/app.conf の DB_PORT を {{.db_port}} に直す
+      4. `nc -z db.internal {{.db_port}}` で接続を確かめる
+  - id: db-stopped
+    correct: [db-down]
+    hints:
+      - DB のプロセスは動いていますか？
+      - "`ss -ltn` で {{.db_port}} 番ポートを待ち受けているプロセスはありますか？"
+      - DB の起動コマンドは /usr/local/bin/start-db です
+    explanation: |
+      DB のプロセスが止まっていて、{{.db_port}} 番ポートで待ち受けているものがありませんでした。
+    steps: |
+      1. `ss -ltn` で {{.db_port}} 番ポートを待ち受けているプロセスが無いことを確かめる
+      2. `ps aux` で DB のプロセスが無いことを確かめる
+      3. `/usr/local/bin/start-db` で DB を起動する
+      4. `nc -z db.internal {{.db_port}}` で接続を確かめる
+
+reproducible_paths:
+  - /etc/app
+  - /usr/local/bin/start-db
+  - /usr/local/bin/app-worker

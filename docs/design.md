@@ -52,7 +52,7 @@ flowchart TB
 | `core/` | Go のコア（モジュール）。`mobile/`・`session/`・`ticket/`、イメージ変換のコマンド `cmd/imagebuild/` |
 | `app/` | Swift のアプリ（Xcode プロジェクト） |
 | `image/` | 同梱イメージの Dockerfile |
-| `tickets-sample/` | 公開してよい見本のチケット。開発とテストに使う |
+| `tickets-sample/` | 公開してよい見本のチケット（Easy・Medium・Hard を 1 件ずつ）。開発と品質テストに使う |
 | `scripts/` | イメージと `.xcframework` を作るスクリプト、文書のリンクを確かめるスクリプト |
 | `mock/` | 画面の見た目と流れを示す HTML のモック。テストは持たない |
 | `spikes/` | 技術検証。製品のコードからは参照しない |
@@ -121,6 +121,7 @@ reproducible_paths:           # 同じ seed なら内容が一致すべきパス
 - **選択肢はチケットに 1 組だけ持たせ、故障の種類ごとに変えない。** 選択肢の組が種類ごとに違うと、組を見ただけで種類と正解が分かり、PRD 5.3 の「答えを覚えるだけでは解けない」が崩れるため。種類ごとに持つのは正解の `id` の集合だけにする
 - **テキストは Go の `text/template` で具体化する。** `symptom`・`hints`・`causes[].text`・`explanation`・`steps` に `{{.port}}` のように `params` を埋め込める
 - **選択肢には `id` を付ける。** Swift は選んだ選択肢を `id` で報告し、並び順や文に頼らない
+- **ヒントの段階数は、チケットのすべての variant で揃える。** 段階数は開く前から画面に出る（`SessionView` の `hint_total`）ので、variant ごとに違うと種類と正解が分かってしまう。読み込みの時点で確かめる
 - **`reproducible_paths` には、`setup.sh` だけが書くパスを挙げる。** nginx などが動きながら書くログは、時刻や PID を含み、同じ seed でも変わってよいため（PRD 4 章）
 
 ### 2.2 seed による具体化
@@ -203,7 +204,7 @@ func NewCore(imagePath, ticketsDir string) (*Core, error)
 func (c *Core) ListTicketsJSON() (string, error)                    // 一覧に出す項目だけ（2.1 の id〜target_minutes）
 func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOutput) (string, error) // SessionView
 func (c *Core) SessionJSON() (string, error)                        // 今の SessionView。一覧から対応に戻るとき
-func (c *Core) OpenHint() (string, error)                           // 次の段階のヒントを開き、SessionView を返す
+func (c *Core) OpenHint() (string, error)                           // 次の段階のヒントを開き、SessionView を返す。すべて開いた後はエラー
 func (c *Core) WriteInput(data []byte) error
 func (c *Core) Resize(rows, cols int) error
 func (c *Core) Reset() error
@@ -221,6 +222,11 @@ func (c *Core) Discard() error
 
 - **正解は構造で守る。** `SessionView` と `ReportResult` の型に正解の欄を持たせず、`Review` は終了の状態でなければエラーを返す。UI の作り方に頼らず PRD 3 章「採点の公正さ」を守るため
 - **呼び出しはどれも完了まで戻らない。** Swift はメインスレッド以外から呼ぶ。`TerminalOutput` は Go の goroutine から呼ばれるので、Swift 側で UI のスレッドに移す
+- **シェルを捨てる操作から戻った後は、そのシェルの出来事を `TerminalOutput` に渡さない。** `Start` がエラーを返した後と、`Discard`・`GiveUp`・解決した `Report` の後は、その対応の `TerminalOutput` を呼ばない。`Reset` の後は、リセット前のシェルの出来事を渡さない。Swift が「破棄の後に遅れて届いた出力」を見分けなくて済むようにするため
+  - 出来事はシェルごとの口を通して渡し、口を閉じる操作は、渡し中の出来事が終わるまで待つ。口は Engine の状態を守る鍵とは別の鍵で守るので、`TerminalOutput` の中から `WriteInput`・`Resize`・`SessionJSON` を呼んでも固まらない
+  - そのかわり、`TerminalOutput` の中から `Start`・`Discard`・`Reset`・`Report`・`GiveUp` を呼んではならない。自分の終わりを自分で待って固まる。この約束は `TerminalOutput` のコメントにも書く
+  - `TerminalOutput` の処理は長く止めない。入力はゲストへの管を通るので、出力を受けている処理の中から大きな入力を書くと、ゲストの出力と待ち合って止まりうる
+- **VM が止まったことは、`OnMachineStopped` で 1 回だけ知らせる。** 採点の途中で止まったと分かったとき（`Report` が `ErrStopped` を返すとき）も同じく知らせる。Swift は止まったことを 1 か所で受ければよい
 - **シェルが終了したら、VM が動いている限り、コアが新しいシェルを起動する。** 利用者が `exit` しても環境は残っているので、ターミナルを使えない状態にしないため。ただし、起動して 1 秒以内に終わることが 3 回続いたら（利用者が bash を消した、など）、起動し直すのをやめて `OnMachineStopped` を知らせる。ターミナルを使えないので、リセットで戻ってもらう
 - **同じ seed で始め直す（UC-7）は、Swift が `Discard` と `Start` を続けて呼ぶ。** コアに専用の API は作らない
 - **アクティビティはコアが持たない。** Swift が `OpenHint`・`Reset`・`Report` の結果から組み立てる。保存せず、結果画面にも出さない表示だけの情報なので（PRD 4 章）、正を 2 か所にしないため
@@ -396,15 +402,16 @@ scripts/build-image.sh
 | 開始直後は採点に通らない | `setup.sh` の後に `verify.sh` を実行し、終了コードが 1 | 8 章の 1 |
 | 模範的な修復の後は通る | `fix.sh` の後に `verify.sh` を実行し、終了コードが 0 | 8 章の 2 |
 | 5 つ以上の seed で成り立つ | seed 1〜5 で上の 2 つを繰り返す。variant がすべて 1 回以上選ばれるよう、足りなければ seed を足す | 8 章の 3 |
-| リセットしても同じ | スナップショット → VM を閉じる → 復元した後も、`verify.sh` が 1 で、`fix.sh` の後に 0。プロセスの一覧（コマンド名）が復元の前後で一致する | 3 章のリセット |
-| 同じ seed なら同じ内容 | 同じ seed で 2 回起動し、`SessionView` と、`reproducible_paths` の下のファイルの内容が一致する | 3 章の再現性 |
+| リセットしても同じ | スナップショット → VM を閉じる → 復元した後も、`verify.sh` が 1 で、`fix.sh` の後に 0。動き続けるプロセス（`setsid` で起動したセッションの先頭）の引数の一覧が、復元の前後で一致する。一瞬だけ動くプロセスは数えない | 3 章のリセット |
+| 同じ seed なら同じ内容 | 同じ seed で 2 回具体化した内容（`SessionView` の元になる、正解を含むすべて）と、2 回起動した VM の `reproducible_paths` の下のファイルの内容が一致する | 3 章の再現性 |
 | 正解が漏れない | `SessionView` に正解・解説・模範手順が無い。`setup.sh` の後、どのプロセスの `/proc/*/environ`・`/proc/*/cmdline` にも `PK_` と variant の `id` が無い | 3 章の採点の公正さ |
 | データの形が正しい | `ticket.yaml` の必須項目、テンプレートの参照先、各 variant の正解が 1 つ以上で `causes` の `id` だけを指すこと | — |
 
 - CI では Linux（arm64）のランナーで動かし、手元では macOS でも動かせる。go-linux はカーネルも CPU も Go で書かれたエミュレーションで、ホストの OS で振る舞いが変わらないため（go-linux 自身も linux/arm64 と darwin/arm64 の両方でテストしている）。iOS で同じに動くかは、Phase 2 の実機計測で確かめる
 - 同梱イメージが無いときは、テストを飛ばさずに失敗させる。飛ばすと、CI で品質テストが一度も動かないまま通ってしまうため
 - テストでは VM を並列に動かしてよい。PRD 3 章の「同時に 1 つ」はアプリの約束で、テストには当てはまらない
-- 1 件の確認に数秒かかるので、チケットごとに並列に動かす。並列数はメモリで決める
+- 1 件の確認に数秒かかるので、チケットごとに並列に動かす。同時に動かす VM は 4 台まで（VM 1 台の上限 256MB × 4 = 1GB で、CI のランナーにも手元の Mac にも収まる）
+- 状態遷移と採点のテストは、`core/session/testdata/tickets/` の検査用のチケットで行う。`verify.sh` の終了コードをテストから決められるようにしてある
 
 ---
 

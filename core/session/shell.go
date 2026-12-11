@@ -25,6 +25,8 @@ type shell struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
+	ready  chan struct{} // 最初のシェルが起動した（または起動に失敗した）
+	once   sync.Once
 
 	mu         sync.Mutex
 	rows, cols int
@@ -37,19 +39,26 @@ type shell struct {
 var ErrNoShell = errors.New("session: 対話シェルが動いていない")
 
 // StartShell は対話シェルを Terminal 付きで起動する。スナップショットを取った後に呼ぶ（docs/design.md 4 章）。
+// 最初のシェルが入力を受け付けられるようになってから戻る。
 func (v *VM) StartShell(rows, cols int, out Output) error {
 	v.mu.Lock()
-	defer v.mu.Unlock()
 	if v.closed {
+		v.mu.Unlock()
 		return ErrStopped
 	}
 	if v.shell != nil {
+		v.mu.Unlock()
 		return errors.New("session: 対話シェルはもう起動している")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	sh := &shell{vm: v, out: out, ctx: ctx, cancel: cancel, done: make(chan struct{}), rows: rows, cols: cols}
+	sh := &shell{vm: v, out: out, ctx: ctx, cancel: cancel, done: make(chan struct{}), ready: make(chan struct{}), rows: rows, cols: cols}
 	v.shell = sh
+	v.mu.Unlock()
 	go sh.loop()
+	select {
+	case <-sh.ready:
+	case <-sh.done:
+	}
 	return nil
 }
 
@@ -163,6 +172,7 @@ func (sh *shell) runOnce() {
 	sh.mu.Unlock()
 	cmd.Stdin = r
 	cmd.Stdout = outputWriter{sh.out}
+	defer sh.once.Do(func() { close(sh.ready) })
 	if err := cmd.Start(sh.ctx); err != nil {
 		return
 	}
@@ -173,6 +183,7 @@ func (sh *shell) runOnce() {
 		_ = cmd.Resize(sh.rows, sh.cols)
 	}
 	sh.mu.Unlock()
+	sh.once.Do(func() { close(sh.ready) })
 
 	_ = cmd.Wait()
 
