@@ -1,0 +1,131 @@
+package ticket
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const sample = "../session/testdata/tickets/TST-1"
+
+func load(t *testing.T) *Ticket {
+	t.Helper()
+	tk, err := Load(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tk
+}
+
+func TestInstantiateIsDeterministic(t *testing.T) {
+	tk := load(t)
+	a, err := tk.Instantiate(42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := tk.Instantiate(42)
+	if !reflect.DeepEqual(a, b) {
+		t.Fatal("同じ seed で内容が違う")
+	}
+	// seed で params・variant・選択肢の並び順が変わる
+	seen := map[string]bool{}
+	for seed := int64(1); seed <= 50; seed++ {
+		in, _ := tk.Instantiate(seed)
+		seen[in.Params["word"]+in.Variant.ID+in.Causes[0].ID] = true
+	}
+	if len(seen) < 4 {
+		t.Fatalf("seed を変えても内容がほとんど変わらない: %v", seen)
+	}
+}
+
+func TestInstantiateRendersTemplates(t *testing.T) {
+	in, _ := load(t).Instantiate(1)
+	w := in.Params["word"]
+	if in.Symptom != w+" を確かめる" {
+		t.Fatalf("symptom = %q", in.Symptom)
+	}
+	for _, c := range in.Causes {
+		if c.ID == "a" && c.Text != "原因 A（"+w+"）" {
+			t.Fatalf("cause a = %q", c.Text)
+		}
+	}
+}
+
+func TestSeedRange(t *testing.T) {
+	tk := load(t)
+	for _, seed := range []int64{0, -1, MaxSeed + 1} {
+		if _, err := tk.Instantiate(seed); err == nil {
+			t.Fatalf("seed %d を受け付けた", seed)
+		}
+	}
+	for _, seed := range []int64{MinSeed, MaxSeed} {
+		if _, err := tk.Instantiate(seed); err != nil {
+			t.Fatalf("seed %d: %v", seed, err)
+		}
+	}
+}
+
+func TestVars(t *testing.T) {
+	in, _ := load(t).Instantiate(3)
+	got := in.Vars()
+	want := []Var{{"PK_SEED", "3"}, {"PK_VARIANT", in.Variant.ID}, {"PK_PARAM_WORD", in.Params["word"]}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Vars = %v", got)
+	}
+}
+
+func TestCauseOK(t *testing.T) {
+	in := &Instance{Variant: &Variant{Correct: []string{"a", "b"}}}
+	for _, c := range []struct {
+		sel  []string
+		want bool
+	}{{[]string{"a", "b"}, true}, {[]string{"b", "a"}, true}, {[]string{"a"}, false}, {[]string{"a", "b", "c"}, false}, {nil, false}} {
+		if got := in.CauseOK(c.sel); got != c.want {
+			t.Errorf("CauseOK(%v) = %v", c.sel, got)
+		}
+	}
+}
+
+// TestValidate は、ticket.yaml の形の誤りを読み込みの時点で断ることを確かめる。
+func TestValidate(t *testing.T) {
+	base, err := os.ReadFile(filepath.Join(sample, "ticket.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string][2]string{
+		"未定義の params を参照":       {`symptom: "{{.word}} を確かめる"`, `symptom: "{{.nothing}}"`},
+		"correct が causes に無い":  {"correct: [a]", "correct: [z]"},
+		"correct が空":            {"correct: [a]", "correct: []"},
+		"difficulty が範囲外":       {"difficulty: easy", "difficulty: extreme"},
+		"知らない項目":                {"genre: log", "genre: log\nunknown: 1"},
+		"ヒントが 4 段階":             {"hints: [ヒント 1, ヒント 2, ヒント 3]\n    explanation: 解説 one", "hints: [1, 2, 3, 4]\n    explanation: 解説 one"},
+		"id がディレクトリ名と違う":        {"id: TST-1", "id: TST-9"},
+		"params の choice と int": {`word: { choice: ["alpha", "beta"] }`, `word: { choice: ["a"], int: [1, 2] }`},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(string(base), c[0]) {
+				t.Fatalf("元の ticket.yaml に %q が無い", c[0])
+			}
+			dir := filepath.Join(t.TempDir(), "TST-1")
+			os.MkdirAll(dir, 0o755)
+			for _, f := range []string{"setup.sh", "verify.sh", "fix.sh"} {
+				b, _ := os.ReadFile(filepath.Join(sample, f))
+				os.WriteFile(filepath.Join(dir, f), b, 0o644)
+			}
+			os.WriteFile(filepath.Join(dir, "ticket.yaml"), []byte(strings.Replace(string(base), c[0], c[1], 1)), 0o644)
+			if _, err := Load(dir); err == nil {
+				t.Fatal("誤りのある ticket.yaml を読めてしまった")
+			}
+		})
+	}
+	// 3 つのスクリプトのどれかが無いと断る
+	dir := filepath.Join(t.TempDir(), "TST-1")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "ticket.yaml"), base, 0o644)
+	if _, err := Load(dir); err == nil {
+		t.Fatal("スクリプトの無いチケットを読めてしまった")
+	}
+}

@@ -1,0 +1,32 @@
+# 状態遷移と採点のテスト用。verify.sh の終了コードを /tmp/pk-verify で決められる
+id: TST-1
+title: テスト用のチケット
+source: alert
+reporter: テスト
+host: test-01
+received_minutes: 1
+difficulty: easy
+genre: log
+target_minutes: [1, 2]
+params:
+  word: { choice: ["alpha", "beta"] }
+symptom: "{{.word}} を確かめる"
+causes:
+  - id: a
+    text: 原因 A（{{.word}}）
+  - id: b
+    text: 原因 B
+  - id: c
+    text: 原因 C
+variants:
+  - id: one
+    correct: [a]
+    hints: [ヒント 1, ヒント 2, ヒント 3]
+    explanation: 解説 one
+    steps: 手順 one
+  - id: two
+    correct: [a, b]
+    hints: [ヒント 1, ヒント 2, ヒント 3]
+    explanation: 解説 two
+    steps: 手順 two
+reproducible_paths: [/etc/pk-test]
