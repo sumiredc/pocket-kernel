@@ -144,7 +144,7 @@ jobs:
     runs-on: macos-26
     env:
       # Xcode の版はランナーにある中から固定して選ぶ
-      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       XCODEGEN_VERSION: 2.44.1
       XCODEGEN_SHA256: a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73
     steps:
@@ -184,6 +184,7 @@ jobs:
       - name: Release has no measurement code
         run: |
           bin=build/DerivedData/Build/Products/Release-iphonesimulator/PocketKernel.app/PocketKernel
+          test -f "$bin" || { echo "::error::$bin が無い"; exit 1; }
           if strings "$bin" | grep -E 'MeasureView|Measurement|TerminalBuffer'; then
             echo "::error::Release の実行ファイルに計測の画面のコードがある"
             exit 1

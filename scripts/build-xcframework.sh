@@ -9,7 +9,7 @@ out=$root/build/Core.xcframework
 bin=$root/build/bin
 
 ldflags=""
-if [ -n "${PK_GUEST_MEMORY_MB:-}" ]; then
+if [ -n "${PK_GUEST_MEMORY_MB+x}" ]; then
 	case $PK_GUEST_MEMORY_MB in
 	'' | *[!0-9]* | 0*)
 		echo "PK_GUEST_MEMORY_MB=$PK_GUEST_MEMORY_MB は正の整数（MiB）ではない" >&2

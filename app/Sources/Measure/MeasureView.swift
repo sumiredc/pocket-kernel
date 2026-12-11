@@ -32,17 +32,19 @@ struct MeasureView: View {
     private func start() {
         running = true
         output = ""
+        // 自動ロックで止まった時間が値に混ざらないようにする
+        UIApplication.shared.isIdleTimerDisabled = true
+        // シミュレータからは simctl get_app_container で取り出す
+        let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("result.txt")
         DispatchQueue.global(qos: .userInitiated).async {
-            let text = Measurement(log: { line in
+            let text = Measurement(file: file, log: { line in
                 DispatchQueue.main.async { output += line + "\n" }
             }).run()
-            // シミュレータからは simctl get_app_container で取り出す
-            if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-                try? text.write(to: dir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
-            }
             DispatchQueue.main.async {
                 output = text
                 running = false
+                UIApplication.shared.isIdleTimerDisabled = false
             }
         }
     }

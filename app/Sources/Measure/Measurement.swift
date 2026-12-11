@@ -3,15 +3,22 @@ import Core
 import Foundation
 
 // Core の公開 API だけを呼んで、時間とメモリを測る（docs/measurements.md）。
-// 正解には触れない: 採点は修復前の Report（rejected）だけを測り、選ぶ原因は SessionView の選択肢の先頭にする。
+// 正解を得ない: 採点は修復前の Report（rejected）だけを測り、選ぶ原因は SessionView の選択肢の先頭にする。
+// 終了後の GiveUp の戻り値（Review）は読まずに捨てる。
 final class Measurement {
     static let repeats = 5
 
     private let log: (String) -> Void
     private var lines: [String] = []
+    private let file: URL?
+    // 今行っている操作。エラーや強制終了のとき、どこで止まったかを残すため
+    private var step = "準備"
 
-    init(log: @escaping (String) -> Void) {
+    // 結果は 1 行ごとに file に追記する。jetsam で強制終了されても、そこまでの結果が残る
+    init(file: URL?, log: @escaping (String) -> Void) {
+        self.file = file
         self.log = log
+        if let file { try? Data().write(to: file) }
     }
 
     // メインスレッド以外から呼ぶ（Core の呼び出しは完了まで戻らない。docs/design.md 3 章）
@@ -50,11 +57,13 @@ final class Measurement {
                 var start: [Double] = [], reset: [Double] = [], report: [Double] = [], giveUp: [Double] = []
                 for seed in 1...Int64(Self.repeats) {
                     let out = TerminalBuffer()
+                    step = "\(id) seed=\(seed) Start"
                     var t = DispatchTime.now()
                     let view = try json(try call { core.start(id, seed: seed, rows: 24, cols: 80, out_: out, error: $0) })
                     start.append(elapsed(since: t))
 
                     if !memTotalShown {
+                        step = "\(id) seed=\(seed) MemTotal"
                         emit("guest MemTotal: \(try memTotal(core, out))")
                         memTotalShown = true
                     }
@@ -62,6 +71,7 @@ final class Measurement {
                     let causes = view["causes"] as? [[String: Any]] ?? []
                     let first = (causes.first?["id"] as? String) ?? ""
                     let causeJSON = String(data: try JSONSerialization.data(withJSONObject: [first]), encoding: .utf8)!
+                    step = "\(id) seed=\(seed) Report"
                     t = DispatchTime.now()
                     let result = try json(try call { core.report(causeJSON, error: $0) })
                     report.append(elapsed(since: t))
@@ -69,20 +79,25 @@ final class Measurement {
                         emit("warning: \(id) seed=\(seed) 修復前の Report が rejected でない: \(result)")
                     }
 
+                    step = "\(id) seed=\(seed) Reset"
                     t = DispatchTime.now()
                     try core.reset()
                     reset.append(elapsed(since: t))
 
+                    step = "\(id) seed=\(seed) GiveUp"
                     t = DispatchTime.now()
                     _ = try call { core.giveUp($0) }
                     giveUp.append(elapsed(since: t))
 
+                    step = "\(id) seed=\(seed) Discard"
                     try core.discard()
+                    emit(String(format: "%@ seed=%lld: Start %.0f / Report %.0f / Reset %.0f / GiveUp %.0f ms",
+                                id, seed, start.last!, report.last!, reset.last!, giveUp.last!))
                 }
-                emit("\(id): Start \(median(start)) / Report(rejected) \(median(report)) / Reset \(median(reset)) / GiveUp \(median(giveUp))  [ms, median of \(Self.repeats)]")
+                emit("\(id): Start \(stat(start)) / Report(rejected) \(stat(report)) / Reset \(stat(reset)) / GiveUp \(stat(giveUp))  [ms, median/max of \(Self.repeats)]")
             }
         } catch {
-            emit("error: \(error.localizedDescription)")
+            emit("error: \(step): \(error.localizedDescription)")
             try? core.discard()
         }
     }
@@ -98,6 +113,11 @@ final class Measurement {
     private func emit(_ line: String) {
         lines.append(line)
         log(line)
+        if let file, let h = try? FileHandle(forWritingTo: file) {
+            h.seekToEndOfFile()
+            h.write((line + "\n").data(using: .utf8)!)
+            try? h.close()
+        }
     }
 
     private func ticketIDs(_ core: MobileCore) throws -> [String] {
@@ -135,9 +155,10 @@ final class Measurement {
         String(format: "%.0f ms", elapsed(since: t))
     }
 
-    private func median(_ xs: [Double]) -> String {
+    // 中央値と最大。variant によって時間が大きく違うことがあり、中央値だけでは隠れるため
+    private func stat(_ xs: [Double]) -> String {
         let s = xs.sorted()
-        return String(format: "%.0f", s[s.count / 2])
+        return String(format: "%.0f/%.0f", s[s.count / 2], s.last!)
     }
 }
 
