@@ -38,7 +38,7 @@ func testImage(t *testing.T) *Image {
 	return image
 }
 
-// testMemory はテストで使う仮のメモリ上限。値は Phase 2 の実機計測の後に決める（PRD Q-08）。
+// testMemory はテストで使う仮のメモリ上限。値は Phase 5 の TestFlight での実機計測の後に決める（PRD Q-08）。
 const testMemory = 256 << 20
 
 func testConfig(t *testing.T) Config {

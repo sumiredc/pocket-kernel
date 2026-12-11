@@ -1,7 +1,7 @@
 # 設計 — Linux トラブルシューティング実戦道場（iOS アプリ）
 
 [PRD](../PRD.md) の要件を「どう作るか」に落とした設計の正。構成・チケットのデータ形式・Go と Swift の間の API・状態遷移・採点・履歴・保存・ビルド・品質テスト・ライセンス表示を決める。
-要件（何を保証し、利用者が何をするか）は PRD、画面の見た目と流れは [モック](../mock/index.html)、go-linux の実測値は [検証結果](../spikes/go-linux/README.md) が正で、ここには書き写さない。
+要件（何を保証し、利用者が何をするか）は PRD、画面の見た目と流れは [モック](../mock/index.html)、製品のコアの実測値は [実測値](measurements.md)、技術検証のときの go-linux の値は [検証結果](../spikes/go-linux/README.md) が正で、ここには書き写さない。
 
 - 状態: 初版。Phase 1 で確かめたことは各節に書いた
 
@@ -316,7 +316,7 @@ sequenceDiagram
 - **原因が合っている条件:** 選ばれた `id` の集合が、その故障の種類の正解の `id` の集合と一致する（PRD UC-5）
 - **`unverified` では原因を確かめず、結果も返さない。** 返すと、`verify.sh` を利用者がわざと止めて、報告回数に数えられずに原因を当てに行けてしまう（PRD Q-14）
 - **`unverified` でも VM は残し、状態は「対応中」に戻す。** PRD UC-5 の例外フローのとおり
-- **タイムアウトは `Report` の中で `context` に付け、go-linux の `Limits.ExecTimeout` は使わない。** `ExecTimeout` は VM のすべての `Exec` に同じ値を掛けるが、`setup.sh`・`verify.sh`・履歴の回収で許す時間は違うため。値は Phase 2 の実機計測の後に決める（PRD Q-08）
+- **タイムアウトは `Report` の中で `context` に付け、go-linux の `Limits.ExecTimeout` は使わない。** `ExecTimeout` は VM のすべての `Exec` に同じ値を掛けるが、`setup.sh`・`verify.sh`・履歴の回収で許す時間は違うため。値は Phase 5 の TestFlight での実機計測の後に決める（PRD Q-08）
 
 ---
 
@@ -407,7 +407,7 @@ scripts/build-image.sh
 | 正解が漏れない | `SessionView` に正解・解説・模範手順が無い。`setup.sh` の後、どのプロセスの `/proc/*/environ`・`/proc/*/cmdline` にも `PK_` と variant の `id` が無い | 3 章の採点の公正さ |
 | データの形が正しい | `ticket.yaml` の必須項目、テンプレートの参照先、各 variant の正解が 1 つ以上で `causes` の `id` だけを指すこと | — |
 
-- CI では Linux（arm64）のランナーで動かし、手元では macOS でも動かせる。go-linux はカーネルも CPU も Go で書かれたエミュレーションで、ホストの OS で振る舞いが変わらないため（go-linux 自身も linux/arm64 と darwin/arm64 の両方でテストしている）。iOS で同じに動くかは、Phase 2 の実機計測で確かめる
+- CI では Linux（arm64）のランナーで動かし、手元では macOS でも動かせる。go-linux はカーネルも CPU も Go で書かれたエミュレーションで、ホストの OS で振る舞いが変わらないため（go-linux 自身も linux/arm64 と darwin/arm64 の両方でテストしている）。iOS のシミュレータでも見本の 3 件が動くことは確かめた（[実測値](measurements.md)）。実機では Phase 5 の TestFlight で確かめる
 - 同梱イメージが無いときは、テストを飛ばさずに失敗させる。飛ばすと、CI で品質テストが一度も動かないまま通ってしまうため
 - テストでは VM を並列に動かしてよい。PRD 3 章の「同時に 1 つ」はアプリの約束で、テストには当てはまらない
 - 1 件の確認に数秒かかるので、チケットごとに並列に動かす。同時に動かす VM は 4 台まで（VM 1 台の上限 256MB × 4 = 1GB で、CI のランナーにも手元の Mac にも収まる）
@@ -437,4 +437,4 @@ scripts/build-image.sh
 
 - **利用者が採点をごまかすことは防がない。** 利用者は VM の root なので、`verify.sh` が見るものを細工できる。自分のための練習で、ごまかしても得るものが無いため
 - **シェルや bash の設定を壊された場合の履歴の欠け**は補わない（6 章）
-- **性能の目標値とメモリ上限の値**は決めない。Phase 2 の実機計測の後に決める（PRD Q-08）
+- **性能の目標値とメモリ上限の値**は決めない。Phase 5 の TestFlight での実機計測の後に決める（PRD Q-08）

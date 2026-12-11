@@ -42,6 +42,19 @@ func TestNewCoreReturnsImageError(t *testing.T) {
 	}
 }
 
+func TestNewCoreRejectsBadGuestMemory(t *testing.T) {
+	for _, v := range []string{"", "0", "-1", "abc", "128MB"} {
+		t.Run(v, func(t *testing.T) {
+			old := guestMemoryMB
+			guestMemoryMB = v
+			t.Cleanup(func() { guestMemoryMB = old })
+			if _, err := NewCore(imagePath(), ticketsDir); err == nil || !strings.Contains(err.Error(), "ゲストのメモリ") {
+				t.Fatalf("数に直せないゲストのメモリ %q を受け付けた: %v", v, err)
+			}
+		})
+	}
+}
+
 func TestListTicketsJSON(t *testing.T) {
 	c := newCore(t)
 	s, err := c.ListTicketsJSON()

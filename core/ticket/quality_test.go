@@ -22,7 +22,7 @@ import (
 	"github.com/sumiredc/pocket-kernel/core/ticket"
 )
 
-// testMemory はテストで使う仮のメモリ上限。値は Phase 2 の実機計測の後に決める（PRD Q-08）。
+// testMemory はテストで使う仮のメモリ上限。値は Phase 5 の TestFlight での実機計測の後に決める（PRD Q-08）。
 const testMemory = 256 << 20
 
 // maxSeed は、すべての variant が選ばれるまで seed を足すときの上限。
@@ -107,10 +107,13 @@ func run(t *testing.T, vm *session.VM, inst *ticket.Instance, name, body string)
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	start := time.Now()
 	res, err := vm.RunScript(ctx, session.Vars(inst), body)
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
+	// 採点のタイムアウト（docs/design.md 5 章）を見積もる材料。docs/measurements.md に書く
+	t.Logf("時間 %s %s seed=%d 終了コード=%d: %s", inst.Ticket.ID, name, inst.Seed, res.ExitCode, time.Since(start).Round(time.Millisecond))
 	if name == "fix.sh" && res.ExitCode != 0 {
 		t.Fatalf("fix.sh が終了コード %d で終わった: %s", res.ExitCode, res.Output)
 	}
