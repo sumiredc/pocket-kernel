@@ -1,0 +1,61 @@
+id: INC-2113
+title: ログを消したのに容量が戻らない
+source: request
+reporter: 運用チーム 鈴木
+host: batch-01
+received_minutes: 48
+difficulty: hard
+genre: storage
+target_minutes: [7, 15]
+
+params:
+  big_mb: { int: [12, 14] }
+  dump_mb: { int: [12, 14] }
+
+symptom: |
+  batch-01 のログ領域 /var/log/app（32MB）がいっぱいになりかけていたので、
+  大きくなっていた /var/log/app/app.log を削除しました。ところが df で見ても空き容量が戻りません。
+  アプリ（app-writer）はログを書き続ける必要があります。空き容量を 24MB 以上に戻してください。
+
+causes:
+  - id: deleted-open
+    text: 削除したログのファイルを、動いているプロセスがまだ開いている
+  - id: hidden-dump
+    text: 隠しディレクトリに大きなファイルが残っている
+  - id: inode
+    text: inode を使い切っている
+  - id: readonly
+    text: ファイルシステムが読み取り専用でマウントされている
+
+variants:
+  - id: deleted-only
+    correct: [deleted-open]
+    hints:
+      - "`df` と `du` で、見えているファイルの合計と使用量を比べてみましょう"
+      - 削除されたファイルを開いているプロセスは、`lsof +L1` で探せます
+    explanation: |
+      app-writer が app.log を開いたまま書き続けていたため、ファイルを削除しても
+      プロセスが閉じるまで領域が解放されていませんでした。
+    steps: |
+      1. `df -h /var/log/app` と `du -sh /var/log/app` で、使用量と見えるファイルの合計が違うことを確かめる
+      2. `lsof +L1` で、削除された app.log を開いているプロセス（app-writer）を見つける
+      3. `: > /proc/<PID>/fd/<FD>` で中身を空にする（またはプロセスを再起動して開き直させる）
+      4. `df -h /var/log/app` で空き容量が戻ったことを確かめる
+  - id: deleted-and-dump
+    correct: [deleted-open, hidden-dump]
+    hints:
+      - "`df` と `du` で、見えているファイルの合計と使用量を比べてみましょう"
+      - 削除されたファイルを開いているプロセスは、`lsof +L1` で探せます
+      - "`ls -la` で、ドットで始まるディレクトリも見てみましょう"
+    explanation: |
+      原因は 2 つありました。app-writer が削除された app.log を開いたままで領域が解放されていなかったことと、
+      隠しディレクトリ /var/log/app/.cache に {{.dump_mb}}MB のダンプが残っていたことです。
+    steps: |
+      1. `df -h /var/log/app` と `du -sh /var/log/app` で、使用量と見えるファイルの合計が違うことを確かめる
+      2. `lsof +L1` で、削除された app.log を開いているプロセス（app-writer）を見つけ、`: > /proc/<PID>/fd/<FD>` で空にする
+      3. `du -ah /var/log/app` で /var/log/app/.cache/heap.dump を見つけて削除する
+      4. `df -h /var/log/app` で空き容量が 24MB 以上に戻ったことを確かめる
+
+reproducible_paths:
+  - /usr/local/bin/app-writer
+  - /var/log/app/.cache
