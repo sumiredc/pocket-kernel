@@ -343,3 +343,31 @@ func TestDiscardWhileRestoring(t *testing.T) {
 		}
 	}
 }
+
+// TestDiscardWhileCollectingHistoryForReset は、リセットの前の履歴の回収の間に Discard されても、
+// Reset が古い対応の情報を使わずに戻ることを確かめる。
+func TestDiscardWhileCollectingHistoryForReset(t *testing.T) {
+	t.Parallel()
+	e, _ := startEngine(t)
+	collecting, release := make(chan struct{}), make(chan struct{})
+	e.collect = func(ctx context.Context, vm *VM) ([]string, error) {
+		close(collecting)
+		<-release
+		return []string{"echo stale"}, nil
+	}
+	done := make(chan error)
+	go func() { done <- e.Reset() }()
+	<-collecting
+	e.Discard()
+	close(release)
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("取り消された Reset のエラー = %v", err)
+	}
+	wantState(t, e, StateIdle)
+	e.mu.Lock()
+	leftover := e.vm != nil || e.inst != nil || len(e.history) != 0
+	e.mu.Unlock()
+	if leftover {
+		t.Fatal("空きの Engine に古い対応の情報が残った")
+	}
+}

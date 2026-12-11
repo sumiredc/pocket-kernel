@@ -8,7 +8,7 @@ cat > /usr/local/bin/app-writer <<'SH'
 exec 3>>/var/log/app/app.log
 while :; do
   echo "$(date '+%F %T') INFO batch step done" >&3
-  sleep 5
+  sleep 5 3>&-
 done
 SH
 chmod +x /usr/local/bin/app-writer

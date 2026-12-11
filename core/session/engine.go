@@ -68,11 +68,14 @@ type Engine struct {
 	history  []string
 	outcome  string // 終了したときの "resolved" か "gave_up"
 	restored func(*linux.Snapshot, Config) (*VM, error)
+	// collect は履歴を回収する。テストが回収の途中で止めるために差し替える
+	collect func(context.Context, *VM) ([]string, error)
 }
 
 // NewEngine は空きの Engine を作る。memory はゲストの RAM（0 なら go-linux の既定値）。
 func NewEngine(image *Image, memory uint64, timeouts Timeouts) *Engine {
-	return &Engine{image: image, memory: memory, timeouts: timeouts, state: StateIdle, restored: Restore}
+	return &Engine{image: image, memory: memory, timeouts: timeouts, state: StateIdle, restored: Restore,
+		collect: func(ctx context.Context, vm *VM) ([]string, error) { return vm.CollectHistory(ctx) }}
 }
 
 // State は今の状態を返す。
@@ -319,7 +322,7 @@ func (e *Engine) liveVM() *VM {
 func (e *Engine) collectHistory(ctx context.Context, vm *VM, gen uint64) {
 	hctx, cancel := context.WithTimeout(ctx, e.timeouts.History)
 	defer cancel()
-	lines, err := vm.CollectHistory(hctx)
+	lines, err := e.collect(hctx, vm)
 	if err != nil {
 		return
 	}
