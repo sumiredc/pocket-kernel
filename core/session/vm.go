@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	linux "github.com/goccy/go-linux"
 )
@@ -135,12 +136,13 @@ func (v *VM) Close() error {
 		v.mu.Unlock()
 		return nil
 	}
-	v.closed = true
 	sh := v.shell
-	v.mu.Unlock()
+	// 先にシェルを止める。閉じる途中のシェルが「止まった」と知らせないようにするため
 	if sh != nil {
 		sh.stop()
 	}
+	v.closed = true
+	v.mu.Unlock()
 	err := v.machine.Close()
 	if sh != nil {
 		<-sh.done
@@ -154,6 +156,9 @@ func (v *VM) isClosed() bool {
 	return v.closed
 }
 
+// stoppedCheckTimeout は、止まったかを確かめる 1 回の Exec に許す時間。
+const stoppedCheckTimeout = 5 * time.Second
+
 // Stopped は VM が止まっているかを確かめる。
 // カーネルが止まった（ErrStopped）ときのほか、イメージの最初のプロセス（init）が終わったときも止まったとみなす。
 // イメージの中で poweroff すると、go-linux ではカーネルは動き続け、イメージの init だけが終わるため。
@@ -162,6 +167,8 @@ func (v *VM) Stopped(ctx context.Context) bool {
 	if v.isClosed() {
 		return true
 	}
+	ctx, cancel := context.WithTimeout(ctx, stoppedCheckTimeout)
+	defer cancel()
 	res, err := v.machine.Exec(ctx, "true")
 	if errors.Is(err, linux.ErrStopped) {
 		return true
@@ -178,11 +185,12 @@ func (v *VM) stoppedOr(ctx context.Context, err error) error {
 }
 
 // Var はスクリプトの先頭に書き足す変数。export しないので、スクリプトが起動したプロセスには渡らない。
+// 名前は PK_ で始める。PATH や IFS のように、シェルの動きを変える変数を上書きしないため。
 type Var struct {
 	Name, Value string
 }
 
-var varName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+var varName = regexp.MustCompile(`^PK_[A-Z0-9_]+$`)
 
 // ScriptResult はスクリプトの終わり方。
 type ScriptResult struct {
@@ -228,10 +236,15 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// CollectHistory は、対話シェルが書き出した履歴を読んでから空にし、読んだ行を返す。
-// 空にするので、続けて呼んでも同じ行は返らない（docs/design.md 6 章）。
+// collectHistory は、履歴のファイルを別の名前に移してから読んで消す。
+// 読んでから空にすると、その間に bash が書き足した行を失うため。
+const collectHistory = `cd ` + historyDir + ` && [ -f history ] || exit 0
+mv history history.collect && cat history.collect && rm -f history.collect`
+
+// CollectHistory は、対話シェルが書き出した履歴を読み、読んだ行を返す。
+// 読んだ行はゲストから消えるので、続けて呼んでも同じ行は返らない（docs/design.md 6 章）。
 func (v *VM) CollectHistory(ctx context.Context) ([]string, error) {
-	res, err := v.machine.Exec(ctx, "sh", "-c", "cat "+historyDir+"/history 2>/dev/null; : > "+historyDir+"/history")
+	res, err := v.machine.Exec(ctx, "sh", "-c", collectHistory)
 	if err != nil {
 		return nil, v.stoppedOr(ctx, fmt.Errorf("session: 履歴を回収できない: %w", err))
 	}

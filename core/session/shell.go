@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"time"
 
 	linux "github.com/goccy/go-linux"
 )
@@ -29,9 +30,10 @@ type shell struct {
 	rows, cols int
 	cmd        *linux.Cmd
 	stdin      *io.PipeWriter
+	stopped    bool // 止まったと知らせ、再起動をやめた
 }
 
-// ErrNoShell は、対話シェルを起動していないことを表す。
+// ErrNoShell は、対話シェルを起動していない、または起動し直している間であることを表す。
 var ErrNoShell = errors.New("session: 対話シェルが動いていない")
 
 // StartShell は対話シェルを Terminal 付きで起動する。スナップショットを取った後に呼ぶ（docs/design.md 4 章）。
@@ -58,10 +60,13 @@ func (v *VM) WriteInput(data []byte) error {
 		return ErrNoShell
 	}
 	sh.mu.Lock()
-	w := sh.stdin
+	w, stopped := sh.stdin, sh.stopped
 	sh.mu.Unlock()
+	if stopped || v.isClosed() {
+		return ErrStopped
+	}
 	if w == nil {
-		return ErrNoShell
+		return ErrNoShell // シェルを起動し直している間
 	}
 	_, err := w.Write(data)
 	return err
@@ -97,41 +102,81 @@ func (w outputWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// シェルを起動できない状態（利用者が bash を消した、など）で再起動を繰り返さないための決まり。
+// 起動してすぐ終わることが続いたら、ターミナルを使えない状態として「止まった」と知らせ、リセットを促す。
+const (
+	quickExit      = time.Second            // これより早く終わったシェルは、すぐ終わったとみなす
+	maxQuickExits  = 3                      // すぐ終わることがこの回数続いたら、再起動をやめる
+	restartBackoff = 200 * time.Millisecond // すぐ終わったときに、次の起動まで待つ時間
+)
+
 func (sh *shell) loop() {
 	defer close(sh.done)
+	quick := 0
 	for first := true; ; first = false {
 		if !first {
 			if sh.ctx.Err() != nil {
 				return
 			}
-			if sh.vm.Stopped(sh.ctx) {
-				if sh.ctx.Err() == nil {
-					sh.out.OnMachineStopped()
-				}
+			if quick >= maxQuickExits || sh.vm.Stopped(sh.ctx) {
+				sh.markStopped()
 				return
+			}
+			if quick > 0 {
+				select {
+				case <-time.After(restartBackoff):
+				case <-sh.ctx.Done():
+					return
+				}
 			}
 			sh.out.OnShellRestart()
 		}
+		start := time.Now()
 		sh.runOnce()
+		if time.Since(start) < quickExit {
+			quick++
+		} else {
+			quick = 0
+		}
+	}
+}
+
+// markStopped は、VM を閉じる途中でなければ、止まったことを知らせる。
+func (sh *shell) markStopped() {
+	sh.mu.Lock()
+	sh.stopped = true
+	sh.mu.Unlock()
+	if sh.ctx.Err() == nil {
+		sh.out.OnMachineStopped()
 	}
 }
 
 // runOnce は対話シェルを 1 つ起動し、終わるまで待つ。
+// 起動してから cmd を公開するので、Resize が起動前の Cmd に触れることは無い。
 func (sh *shell) runOnce() {
 	r, w := io.Pipe()
+	defer r.Close()
+	defer w.Close()
 	sh.mu.Lock()
 	cmd := sh.vm.machine.Command("bash", "--rcfile", historyDir+"/bashrc", "-i")
 	cmd.Terminal = &linux.Terminal{Rows: sh.rows, Cols: sh.cols}
+	sh.mu.Unlock()
 	cmd.Stdin = r
 	cmd.Stdout = outputWriter{sh.out}
+	if err := cmd.Start(sh.ctx); err != nil {
+		return
+	}
+	sh.mu.Lock()
 	sh.cmd, sh.stdin = cmd, w
+	// 起動するまでの間に変わった大きさを伝える
+	if sh.rows != cmd.Terminal.Rows || sh.cols != cmd.Terminal.Cols {
+		_ = cmd.Resize(sh.rows, sh.cols)
+	}
 	sh.mu.Unlock()
 
-	_ = cmd.Run(sh.ctx)
+	_ = cmd.Wait()
 
 	sh.mu.Lock()
 	sh.cmd, sh.stdin = nil, nil
 	sh.mu.Unlock()
-	w.Close()
-	r.Close()
 }

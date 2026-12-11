@@ -110,3 +110,21 @@ func TestHistory(t *testing.T) {
 		t.Fatal("履歴に trap のコマンドが混ざった")
 	}
 }
+
+// シェルを起動できなくなったら、再起動を繰り返さずに「止まった」と知らせる。
+func TestShellGivesUpWhenItCannotStart(t *testing.T) {
+	t.Parallel()
+	v := boot(t)
+	rec := startShell(t, v)
+	input(t, v, "rm /bin/bash; exit\r")
+	rec.waitFor(t, "VM の停止", func(_ string, _, stopped int) bool { return stopped == 1 })
+	rec.mu.Lock()
+	restarts := rec.restarts
+	rec.mu.Unlock()
+	if restarts > maxQuickExits {
+		t.Fatalf("再起動が %d 回。%d 回までのはず", restarts, maxQuickExits)
+	}
+	if err := v.WriteInput([]byte("x")); !errors.Is(err, ErrStopped) {
+		t.Fatalf("止まった後の WriteInput が ErrStopped でない: %v", err)
+	}
+}

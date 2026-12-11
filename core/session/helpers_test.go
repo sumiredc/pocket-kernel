@@ -131,7 +131,7 @@ func (r *recorder) waitFor(t *testing.T, what string, cond func(out string, rest
 	}
 }
 
-// outputSince は、出力の位置 n より後に s が出るまで待つ。
+// waitOutput は、出力の位置 from より後に s が出るまで待つ。
 func (r *recorder) waitOutput(t *testing.T, from int, s string) {
 	t.Helper()
 	r.waitFor(t, "出力 "+s, func(out string, _, _ int) bool { return strings.Contains(out[from:], s) })

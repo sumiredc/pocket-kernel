@@ -64,8 +64,7 @@ func TestHostname(t *testing.T) {
 	}
 	defer r.Close()
 	check(t, r)
-	rec := startShell(t, r) // プロンプトにホスト名が出るまで待つ
-	_ = rec
+	startShell(t, r) // プロンプトにホスト名が出るまで待つ
 }
 
 func TestBootRejectsBadHostname(t *testing.T) {
@@ -122,6 +121,9 @@ done; true`)
 	}
 	if _, err := v.RunScript(context.Background(), []Var{{"bad-name", "x"}}, "true"); err == nil {
 		t.Fatal("使えない変数名を受け付けた")
+	}
+	if _, err := v.RunScript(context.Background(), []Var{{"PATH", "/nowhere"}}, "true"); err == nil {
+		t.Fatal("PK_ で始まらない変数名を受け付けた")
 	}
 }
 

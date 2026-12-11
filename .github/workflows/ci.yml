@@ -75,16 +75,17 @@ jobs:
         with:
           path: build/base.img
           key: base-img-${{ hashFiles('image/Dockerfile', 'scripts/build-image.sh', 'core/cmd/imagebuild/**', 'core/go.mod', 'core/go.sum') }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
       - name: Build base.img
         if: steps.cache.outputs.cache-hit != 'true'
         run: scripts/build-image.sh
+      # キャッシュから取り出したときも、この版の go-linux で読めることを確かめる（docs/design.md 8 章）
       - name: Check base.img
-        run: ls -l build/base.img
+        working-directory: core
+        run: go run ./cmd/imagebuild -verify ../build/base.img
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: base-img
