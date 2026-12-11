@@ -1,0 +1,454 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	linux "github.com/goccy/go-linux"
+
+	"github.com/sumiredc/pocket-kernel/core/ticket"
+)
+
+// State は対応 1 件の状態（docs/design.md 4 章）。
+type State string
+
+const (
+	StateIdle      State = "idle"      // 空き
+	StateStarting  State = "starting"  // 起動中
+	StateActive    State = "active"    // 対応中
+	StateGrading   State = "grading"   // 採点中
+	StateRestoring State = "restoring" // 復元中
+	StateBroken    State = "broken"    // 壊れた
+	StateStopped   State = "stopped"   // 停止
+	StateFinished  State = "finished"  // 終了
+)
+
+// ErrState は、今の状態では受け付けない操作であることを表す。
+var ErrState = errors.New("session: 今の状態では受け付けない")
+
+// ErrNoMoreHints は、ヒントをすべて開いていることを表す。
+var ErrNoMoreHints = errors.New("session: これ以上のヒントは無い")
+
+// ResetMark はコマンドの履歴に入れるリセットの印（PRD UC-4・UC-6）。
+const ResetMark = "# ---- リセット ----"
+
+// Timeouts は、ゲストで動かすスクリプトに許す時間。値は Phase 2 の実機計測の後に決める（PRD Q-08）。
+type Timeouts struct {
+	Setup, Verify, History time.Duration
+}
+
+// DefaultTimeouts は仮の値。
+var DefaultTimeouts = Timeouts{Setup: time.Minute, Verify: 30 * time.Second, History: 10 * time.Second}
+
+// Engine は対応 1 件の状態と VM を持つ。VM は vm フィールド 1 つでしか持たず、
+// 空きのときにしか Start を受け付けないことで、VM を同時に 1 台に保つ（docs/design.md 4 章）。
+// どのメソッドも、複数の goroutine から呼んでよい。
+type Engine struct {
+	image    *Image
+	memory   uint64
+	timeouts Timeouts
+
+	mu    sync.Mutex
+	state State
+	// gen は Discard のたびに増える。長い処理は、終わったときに gen が変わっていたら結果を捨てる
+	gen    uint64
+	cancel context.CancelFunc // 長い処理（起動・採点・復元）を取り消す
+
+	inst     *ticket.Instance
+	out      Output
+	rows     int
+	cols     int
+	vm       *VM
+	snap     *linux.Snapshot
+	hints    int // 開いたヒントの段階数
+	reports  int // 数えた報告回数
+	history  []string
+	outcome  string // 終了したときの "resolved" か "gave_up"
+	restored func(*linux.Snapshot, Config) (*VM, error)
+}
+
+// NewEngine は空きの Engine を作る。memory はゲストの RAM（0 なら go-linux の既定値）。
+func NewEngine(image *Image, memory uint64, timeouts Timeouts) *Engine {
+	return &Engine{image: image, memory: memory, timeouts: timeouts, state: StateIdle, restored: Restore}
+}
+
+// State は今の状態を返す。
+func (e *Engine) State() State {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.state
+}
+
+func (e *Engine) config() Config {
+	return Config{Image: e.image, MemoryBytes: e.memory, Hostname: e.inst.Ticket.Host}
+}
+
+// begin は長い処理を始める。from のどれかの状態なら to に移し、取り消し用の context を返す。
+func (e *Engine) begin(to State, from ...State) (context.Context, uint64, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.in(from...) {
+		return nil, 0, fmt.Errorf("%w（今: %s）", ErrState, e.state)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	e.state, e.cancel = to, cancel
+	return ctx, e.gen, nil
+}
+
+// in は今の状態が states のどれかかを返す。e.mu を持って呼ぶ。
+func (e *Engine) in(states ...State) bool {
+	for _, s := range states {
+		if e.state == s {
+			return true
+		}
+	}
+	return false
+}
+
+// engineOutput は対話シェルの出来事を受け、止まったことを状態に移してから呼び出し元に渡す。
+// 出力先は起動のときに固定し、破棄した後（gen が変わった後）の出来事は渡さない。
+type engineOutput struct {
+	e   *Engine
+	gen uint64
+	vm  *VM
+	out Output
+}
+
+func (o engineOutput) current() bool {
+	o.e.mu.Lock()
+	defer o.e.mu.Unlock()
+	return o.e.gen == o.gen
+}
+
+func (o engineOutput) OnOutput(p []byte) {
+	if o.current() {
+		o.out.OnOutput(p)
+	}
+}
+
+func (o engineOutput) OnShellRestart() {
+	if o.current() {
+		o.out.OnShellRestart()
+	}
+}
+
+func (o engineOutput) OnMachineStopped() {
+	e := o.e
+	e.mu.Lock()
+	current := e.gen == o.gen && e.vm == o.vm && e.in(StateActive, StateGrading)
+	if current {
+		e.state = StateStopped
+	}
+	e.mu.Unlock()
+	if current {
+		o.out.OnMachineStopped()
+	}
+}
+
+// Start は、具体化したチケットで VM を起動し、故障を注入し、スナップショットを取ってから対話シェルを起動する。
+// 空きのときだけ受け付ける。失敗したら VM を閉じて空きに戻る（docs/design.md 4 章「起動の手順」）。
+func (e *Engine) Start(inst *ticket.Instance, rows, cols int, out Output) error {
+	ctx, gen, err := e.begin(StateStarting, StateIdle)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.inst, e.out, e.rows, e.cols = inst, out, rows, cols
+	e.hints, e.reports, e.history, e.outcome = 0, 0, nil, ""
+	cfg := e.config()
+	e.mu.Unlock()
+
+	vm, snap, err := prepare(ctx, cfg, inst, e.timeouts.Setup)
+	if err == nil {
+		err = vm.StartShell(rows, cols, engineOutput{e, gen, vm, out})
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.gen != gen { // 起動中に Discard された
+		if vm != nil {
+			vm.Close()
+		}
+		return fmt.Errorf("session: 起動中に破棄された: %w", context.Canceled)
+	}
+	e.cancel()
+	if err != nil {
+		if vm != nil {
+			vm.Close()
+		}
+		e.reset()
+		return err
+	}
+	e.vm, e.snap, e.state = vm, snap, StateActive
+	return nil
+}
+
+// prepare は VM を起動し、setup.sh を実行してスナップショットを取る。失敗したら VM を閉じる。
+func prepare(ctx context.Context, cfg Config, inst *ticket.Instance, timeout time.Duration) (*VM, *linux.Snapshot, error) {
+	vm, err := Boot(ctx, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	sctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	res, err := vm.RunScript(sctx, Vars(inst), inst.Ticket.Scripts.Setup)
+	if err == nil && res.ExitCode != 0 {
+		err = fmt.Errorf("session: setup.sh が終了コード %d で終わった: %s", res.ExitCode, res.Output)
+	}
+	if err != nil {
+		vm.Close()
+		return nil, nil, err
+	}
+	snap, err := vm.Snapshot(ctx)
+	if err != nil {
+		vm.Close()
+		return nil, nil, err
+	}
+	return vm, snap, nil
+}
+
+// Prepare は、Start と同じ手順で VM を起動して故障を注入し、スナップショットを取る。対話シェルは起動しない。
+// 品質テストが、アプリの起動と同じ環境で verify.sh と fix.sh を動かすために使う。
+func Prepare(ctx context.Context, image *Image, memory uint64, inst *ticket.Instance) (*VM, *linux.Snapshot, error) {
+	cfg := Config{Image: image, MemoryBytes: memory, Hostname: inst.Ticket.Host}
+	return prepare(ctx, cfg, inst, DefaultTimeouts.Setup)
+}
+
+// Vars は、チケットの変数を VM の層の変数にする。
+func Vars(inst *ticket.Instance) []Var {
+	var vars []Var
+	for _, v := range inst.Vars() {
+		vars = append(vars, Var{Name: v.Name, Value: v.Value})
+	}
+	return vars
+}
+
+// reset は空きに戻す。e.mu を持って呼ぶ。
+func (e *Engine) reset() {
+	e.state, e.vm, e.snap, e.inst, e.out = StateIdle, nil, nil, nil, nil
+	e.hints, e.reports, e.history, e.outcome = 0, 0, nil, ""
+	e.cancel = nil
+}
+
+// Discard は、今の対応を破棄して空きに戻る。どの状態でも受け付ける。
+// 起動中・採点中・復元中なら、その処理を取り消してから VM を閉じる。
+func (e *Engine) Discard() {
+	e.mu.Lock()
+	vm := e.vm
+	if e.cancel != nil {
+		e.cancel()
+	}
+	e.gen++
+	e.reset()
+	e.mu.Unlock()
+	if vm != nil {
+		vm.Close()
+	}
+}
+
+// View は今の対応を、正解を含まない形で返す。空きならエラー。
+func (e *Engine) View() (View, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.state == StateIdle {
+		return View{}, fmt.Errorf("%w（今: %s）", ErrState, e.state)
+	}
+	return e.view(), nil
+}
+
+// OpenHint は次の段階のヒントを開く。対応中・採点中・停止のときだけ受け付ける。
+func (e *Engine) OpenHint() (View, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.in(StateActive, StateGrading, StateStopped) {
+		return View{}, fmt.Errorf("%w（今: %s）", ErrState, e.state)
+	}
+	if e.hints >= len(e.inst.Hints) {
+		return e.view(), ErrNoMoreHints
+	}
+	e.hints++
+	return e.view(), nil
+}
+
+// WriteInput はターミナルへの入力を渡す。対応中・採点中のほかは何もしない。
+func (e *Engine) WriteInput(data []byte) error {
+	vm := e.liveVM()
+	if vm == nil {
+		return nil
+	}
+	return vm.WriteInput(data)
+}
+
+// Resize はターミナルの大きさを変える。対応中・採点中のほかは何もしない。
+func (e *Engine) Resize(rows, cols int) error {
+	e.mu.Lock()
+	if e.state != StateIdle {
+		e.rows, e.cols = rows, cols
+	}
+	e.mu.Unlock()
+	vm := e.liveVM()
+	if vm == nil {
+		return nil
+	}
+	return vm.Resize(rows, cols)
+}
+
+func (e *Engine) liveVM() *VM {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.in(StateActive, StateGrading) {
+		return nil
+	}
+	return e.vm
+}
+
+// collectHistory は履歴を回収して、メモリの末尾に足す。止まった VM からは回収できないので、黙って飛ばす。
+func (e *Engine) collectHistory(ctx context.Context, vm *VM) {
+	hctx, cancel := context.WithTimeout(ctx, e.timeouts.History)
+	defer cancel()
+	lines, err := vm.CollectHistory(hctx)
+	if err != nil {
+		return
+	}
+	e.mu.Lock()
+	e.history = append(e.history, lines...)
+	e.mu.Unlock()
+}
+
+// Reset は VM を閉じ、スナップショットから開始直後の環境に戻す。対応中・停止のときだけ受け付ける。
+// 復元に失敗したら「壊れた」になる。ヒント・報告回数・履歴は残る（PRD UC-4）。
+func (e *Engine) Reset() error {
+	e.mu.Lock()
+	prev := e.state
+	e.mu.Unlock()
+	ctx, gen, err := e.begin(StateRestoring, StateActive, StateStopped)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	vm := e.vm
+	e.mu.Unlock()
+	if prev == StateActive {
+		e.collectHistory(ctx, vm)
+	}
+	e.mu.Lock()
+	e.history = append(e.history, ResetMark)
+	snap, cfg, rows, cols, out := e.snap, e.config(), e.rows, e.cols, e.out
+	e.vm = nil
+	e.mu.Unlock()
+	vm.Close()
+
+	nvm, err := e.restored(snap, cfg)
+	if err == nil && ctx.Err() == nil {
+		err = nvm.StartShell(rows, cols, engineOutput{e, gen, nvm, out})
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.gen != gen {
+		if nvm != nil {
+			nvm.Close()
+		}
+		return fmt.Errorf("session: 復元中に破棄された: %w", context.Canceled)
+	}
+	e.cancel()
+	if err != nil {
+		if nvm != nil {
+			nvm.Close()
+		}
+		e.state = StateBroken
+		return err
+	}
+	e.vm, e.state = nvm, StateActive
+	// engineOutput は gen と VM で古い VM の出来事を見分ける
+	return nil
+}
+
+// Report は verify.sh で環境の復旧を確かめ、確かめられたときだけ原因も確かめる（docs/design.md 5 章）。
+// 対応中のときだけ受け付ける。
+func (e *Engine) Report(causeIDs []string) (ReportResult, error) {
+	ctx, gen, err := e.begin(StateGrading, StateActive)
+	if err != nil {
+		return ReportResult{}, err
+	}
+	e.mu.Lock()
+	vm, inst := e.vm, e.inst
+	e.mu.Unlock()
+
+	e.collectHistory(ctx, vm)
+	vctx, cancel := context.WithTimeout(ctx, e.timeouts.Verify)
+	res, verr := vm.RunScript(vctx, Vars(inst), inst.Ticket.Scripts.Verify)
+	cancel()
+
+	e.mu.Lock()
+	if e.gen != gen {
+		e.mu.Unlock()
+		return ReportResult{}, fmt.Errorf("session: 採点中に破棄された: %w", context.Canceled)
+	}
+	e.cancel()
+	if errors.Is(verr, ErrStopped) || e.state == StateStopped {
+		e.state = StateStopped
+		e.mu.Unlock()
+		return ReportResult{}, ErrStopped
+	}
+	var result ReportResult
+	switch {
+	case verr != nil || (res.ExitCode != 0 && res.ExitCode != 1):
+		// 確かめられなかった。原因も確かめず、回数にも数えない
+		e.state = StateActive
+		result = ReportResult{Outcome: OutcomeUnverified, Reports: e.reports}
+	default:
+		e.reports++
+		envOK, causeOK := res.ExitCode == 0, inst.CauseOK(causeIDs)
+		if envOK && causeOK {
+			e.state, e.outcome, e.vm = StateFinished, OutcomeResolved, nil
+			result = ReportResult{Outcome: OutcomeResolved, Reports: e.reports}
+		} else {
+			e.state = StateActive
+			result = ReportResult{Outcome: OutcomeRejected, Reports: e.reports, EnvOK: &envOK, CauseOK: &causeOK}
+		}
+	}
+	finished := e.state == StateFinished
+	e.mu.Unlock()
+	if finished {
+		vm.Close()
+	}
+	return result, nil
+}
+
+// GiveUp は対応を終え、結果を返す。対応中・停止のときだけ受け付ける。
+func (e *Engine) GiveUp() (Review, error) {
+	e.mu.Lock()
+	if !e.in(StateActive, StateStopped) {
+		defer e.mu.Unlock()
+		return Review{}, fmt.Errorf("%w（今: %s）", ErrState, e.state)
+	}
+	vm, active := e.vm, e.state == StateActive
+	e.mu.Unlock()
+	if active {
+		e.collectHistory(context.Background(), vm)
+	}
+	e.mu.Lock()
+	if !e.in(StateActive, StateStopped) || e.vm != vm {
+		defer e.mu.Unlock()
+		return Review{}, fmt.Errorf("%w（今: %s）", ErrState, e.state)
+	}
+	e.state, e.outcome, e.vm = StateFinished, OutcomeGaveUp, nil
+	review := e.review()
+	e.mu.Unlock()
+	vm.Close()
+	return review, nil
+}
+
+// Review は終了した対応の結果（正解を含む）を返す。終了のときだけ受け付ける。
+func (e *Engine) Review() (Review, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.state != StateFinished {
+		return Review{}, fmt.Errorf("%w（今: %s）", ErrState, e.state)
+	}
+	return e.review(), nil
+}

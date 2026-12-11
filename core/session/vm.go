@@ -36,10 +36,10 @@ const historyDir = "/run/pk"
 
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 
-// prepare は起動直後に一度だけ実行する。ホスト名を設定し、名前を引いたときに待たないよう
+// prepareScript は起動直後に一度だけ実行する。ホスト名を設定し、名前を引いたときに待たないよう
 // /etc/hosts にも書き、履歴の置き場所と対話シェルの設定を作る。
 // go-linux は起動時にベースシステムの名前を /etc/hostname と /etc/hosts に書くので、それを置き換える。
-const prepare = `set -e
+const prepareScript = `set -e
 hostname "$1"
 echo "$1" > /etc/hostname
 sed -i '/^127\.0\.0\.1 [^ ]*$/d' /etc/hosts
@@ -96,7 +96,7 @@ func Boot(ctx context.Context, cfg Config) (*VM, error) {
 		return nil, fmt.Errorf("session: 起動できない: %w", err)
 	}
 	v := newVM(cfg, m)
-	res, err := m.Exec(ctx, "sh", "-c", prepare, "sh", cfg.Hostname)
+	res, err := m.Exec(ctx, "sh", "-c", prepareScript, "sh", cfg.Hostname)
 	if err == nil && res.ExitCode != 0 {
 		err = fmt.Errorf("終了コード %d: %s", res.ExitCode, res.Stderr)
 	}
