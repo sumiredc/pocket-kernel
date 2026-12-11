@@ -53,8 +53,10 @@ flowchart TB
 | `app/` | Swift のアプリ（Xcode プロジェクト） |
 | `image/` | 同梱イメージの Dockerfile |
 | `tickets-sample/` | 公開してよい見本のチケット。開発とテストに使う |
-| `scripts/` | イメージと `.xcframework` を作るスクリプト |
+| `scripts/` | イメージと `.xcframework` を作るスクリプト、文書のリンクを確かめるスクリプト |
+| `mock/` | 画面の見た目と流れを示す HTML のモック。テストは持たない |
 | `spikes/` | 技術検証。製品のコードからは参照しない |
+| `.github/` | CI（GitHub Actions）と Dependabot の設定 |
 
 製品に入れるチケットはこのリポジトリに置かず、非公開の別リポジトリで管理する（2.5）。
 
@@ -391,7 +393,8 @@ PK_TICKETS_DIR=/path/to/private-tickets go test ./ticket/...
 | 正解が漏れない | `SessionView` に正解・解説・模範手順が無い。`setup.sh` の後、どのプロセスの `/proc/*/environ`・`/proc/*/cmdline` にも `PK_` と variant の `id` が無い | 3 章の採点の公正さ |
 | データの形が正しい | `ticket.yaml` の必須項目、テンプレートの参照先、各 variant の正解が 1 つ以上で `causes` の `id` だけを指すこと | — |
 
-- テストは macOS で動かす。go-linux は macOS と iOS で同じように動くことを検証で確かめている
+- CI では Linux（arm64）のランナーで動かし、手元では macOS でも動かせる。go-linux はカーネルも CPU も Go で書かれたエミュレーションで、ホストの OS で振る舞いが変わらないため（go-linux 自身も linux/arm64 と darwin/arm64 の両方でテストしている）。iOS で同じに動くかは、Phase 2 の実機計測で確かめる
+- 同梱イメージが無いときは、テストを飛ばさずに失敗させる。飛ばすと、CI で品質テストが一度も動かないまま通ってしまうため
 - 1 件の確認に数秒かかるので、チケットごとに並列に動かす。並列数はメモリで決める
 
 ---

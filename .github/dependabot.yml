@@ -1,0 +1,8 @@
+# SHA や版で固定したものを古いまま放置しないため、週 1 回更新を提案させる。
+# Go のモジュールは対象にしない。go-linux を上げると同梱イメージの作り直しが要るため（docs/design.md 8 章）。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
