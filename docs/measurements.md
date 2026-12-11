@@ -26,7 +26,9 @@ flowchart LR
 - `Report`・`Reset`・`GiveUp` に含まれる履歴の回収は、ほとんどコマンドを打っていないときの値。利用者が多く打った後は長くなるので、タイムアウトはその分の余裕を見て決める
 - 結果は 1 行ごとに `Documents/result.txt` に追記する。強制終了されたときも、どこまで進んだかが残る。エラーの行には、チケット・seed・操作が出る
 
-## 実機での手順
+## 計測の手順
+
+実機に Xcode から直接入れて測る手順。シミュレータでは、下の起動引数で自動で動かせる。
 
 必要なもの: Go 1.26 以上、Docker、Xcode、xcodegen、iPhone と USB ケーブル。
 
@@ -56,7 +58,7 @@ cat "$(xcrun simctl get_app_container <UDID> dev.pocketkernel.app data)/Document
 
 ### iPhone SE（第 3 世代、実機）
 
-未計測。
+未計測。アプリの完成後に TestFlight で測る（PRD 10 章の Phase 5）。TestFlight に上げる Release ビルドには計測の画面が入らないので、測り方はそのときに決める。
 
 ### シミュレータ（参考値）
 

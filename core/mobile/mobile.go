@@ -29,7 +29,7 @@ type TerminalOutput interface {
 }
 
 // guestMemoryMB はゲストの RAM（MiB）。scripts/build-xcframework.sh が -ldflags -X で埋め込む。
-// -X は文字列にしか効かないので、文字列で持つ。仮の値で、Phase 2 の実機計測の後に決める（PRD Q-08）。
+// -X は文字列にしか効かないので、文字列で持つ。仮の値で、Phase 5 の TestFlight での実機計測の後に決める（PRD Q-08）。
 var guestMemoryMB = "256"
 
 // guestMemory は guestMemoryMB をバイト数に直す。正の整数でなければエラーを返す。
