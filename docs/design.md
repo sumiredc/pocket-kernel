@@ -3,7 +3,7 @@
 [PRD](../PRD.md) の要件を「どう作るか」に落とした設計の正。構成・チケットのデータ形式・Go と Swift の間の API・状態遷移・採点・履歴・保存・ビルド・品質テスト・ライセンス表示を決める。
 要件（何を保証し、利用者が何をするか）は PRD、画面の見た目と流れは [モック](../mock/index.html)、go-linux の実測値は [検証結果](../spikes/go-linux/README.md) が正で、ここには書き写さない。
 
-- 状態: 初版。Phase 1 の実装で確かめることは、各節に「Phase 1 で確かめる」と書いた
+- 状態: 初版。Phase 1 で確かめたことは各節に書いた
 
 ---
 
@@ -268,7 +268,10 @@ stateDiagram-v2
 | `Review` | 終了 | エラー |
 | `Discard` | すべて | 空きなら何もしない。起動中・採点中・復元中なら、その処理を取り消してから VM を閉じる |
 
-- **「停止」は、利用者が `poweroff` した、カーネルが止まった、などで VM が終わった状態。** go-linux が `ErrStopped` を返したら入る。シェルは起動し直さず、`OnMachineStopped` で Swift に知らせる。利用者はリセットで開始直後に戻れる（PRD 3 章「リセット」）
+- **「停止」は、VM の中でプログラムを動かせなくなった状態。** 次の 2 つのどちらかで入る。シェルは起動し直さず、`OnMachineStopped` で Swift に知らせる。利用者はリセットで開始直後に戻れる（PRD 3 章「リセット」）
+  - カーネルが止まった。go-linux が `ErrStopped` を返す
+  - イメージの最初のプロセス（init）が終わった。利用者が `poweroff -f`・`reboot -f`・`halt -f` をするとこうなる。go-linux ではイメージのプログラムが別の PID 名前空間で動くので、カーネルは動き続ける。この状態の go-linux は、プログラムを動かそうとすると終了コード 126 を返すので、`true` を動かして 126 なら止まったとみなす
+- **`-f` の無い `poweroff`・`reboot` では何も起きない。** init に合図を送るだけで、go-linux の init はそれを受け取らないため。VM もシェルもそのまま使える
 - **「壊れた」は、リセットの復元に失敗した状態。** PRD UC-4 のとおり、利用者は始め直すか一覧に戻るかを選ぶ
 
 ### 起動の手順
@@ -289,7 +292,7 @@ sequenceDiagram
 
 - **スナップショットは、対話シェルを起動する前に取る。** go-linux は、スナップショットの時点で `Exec` や `Cmd` が動かしていたプログラムを復元しないため。復元した後は新しい対話シェルを起動する
 - **スナップショットが `ErrSnapshotBlocked` で失敗したら、1 回だけ取り直す。** go-linux は、ディスクの処理中などで一時的に断ることがあり、取り直せば通ると説明しているため。2 回目も失敗したら起動の失敗とする
-- **ホスト名は `ticket.yaml` の `host` にする。** ゲストで `hostname` を設定でき、イメージのプログラムからもそう見えるかは Phase 1 で確かめる
+- **ホスト名は `ticket.yaml` の `host` にする。** 起動直後に root で `hostname` を設定し、`/etc/hostname` と `/etc/hosts` も書き換える。go-linux は起動時にベースシステムの名前（`unkernel`）を両方に書くので、置き換えないと名前が食い違う。`/etc/hosts` に書いておくと、ネットワークの無い VM でも名前を待たずに引ける。スナップショットから復元してもホスト名は変わらない
 
 ---
 
@@ -369,7 +372,9 @@ scripts/build-image.sh
 ```
 
 - **イメージは、書いたときと同じ版の go-linux でしか読めない。** 違う版で作ったものは `oci.Read` がエラーを返すので、コアは `NewCore` でそのエラーをそのまま返す。CI でも、ビルドした `base.img` を `oci.Read` で読めることを確かめる
-- `base.img` は 93MB あり、リポジトリには入れない。CI では Dockerfile と go-linux の版をキーにキャッシュする
+- `base.img` は 93MB あり、リポジトリには入れない。出力先の既定は `build/base.img`（`.gitignore` 済み）
+- CI では、イメージのジョブが `base.img` を作り、成果物（artifact）として Go のジョブに渡す。作るのに使うファイル（`image/Dockerfile`・`scripts/build-image.sh`・`core/cmd/imagebuild/`・`core/go.mod`・`core/go.sum`）の中身をキーにキャッシュし、変わらなければビルドを飛ばす。go-linux の版は `go.mod` と `go.sum` に含まれる
+- ベースの `alpine:3.22` のタグが指す中身が変わっても、キャッシュのキーは変わらない。キャッシュが残る間は、前に作ったイメージを使い続ける
 - 収録するパッケージは PRD 9 章が正。Dockerfile はそれに合わせる
 
 ---
@@ -379,9 +384,12 @@ scripts/build-image.sh
 `go test ./...` で、チケットごとに 5 つの seed について、PRD 8 章の条件と、再現性・リセット・答えが漏れていないことを確かめる。
 
 ```sh
-go test ./...
-PK_TICKETS_DIR=/path/to/private-tickets go test ./ticket/...
+scripts/build-image.sh
+(cd core && go test ./...)
+(cd core && PK_TICKETS_DIR=/path/to/private-tickets go test ./ticket/...)
 ```
+
+イメージを使うテストは、環境変数 `PK_IMAGE` の `base.img` を読み、無ければ `build/base.img` を読む。
 
 | 確かめること | 方法 | PRD |
 |---|---|---|
@@ -395,6 +403,7 @@ PK_TICKETS_DIR=/path/to/private-tickets go test ./ticket/...
 
 - CI では Linux（arm64）のランナーで動かし、手元では macOS でも動かせる。go-linux はカーネルも CPU も Go で書かれたエミュレーションで、ホストの OS で振る舞いが変わらないため（go-linux 自身も linux/arm64 と darwin/arm64 の両方でテストしている）。iOS で同じに動くかは、Phase 2 の実機計測で確かめる
 - 同梱イメージが無いときは、テストを飛ばさずに失敗させる。飛ばすと、CI で品質テストが一度も動かないまま通ってしまうため
+- テストでは VM を並列に動かしてよい。PRD 3 章の「同時に 1 つ」はアプリの約束で、テストには当てはまらない
 - 1 件の確認に数秒かかるので、チケットごとに並列に動かす。並列数はメモリで決める
 
 ---
