@@ -21,24 +21,26 @@ import (
 // Ticket は読み込んだチケット 1 件。正解・解説・模範手順・スクリプトを含むので、
 // このままコアの外（Swift）に渡さない。
 type Ticket struct {
-	ID              string     `yaml:"id"`
-	Title           string     `yaml:"title"`
-	Source          string     `yaml:"source"`
-	Reporter        string     `yaml:"reporter"`
-	Host            string     `yaml:"host"`
-	ReceivedMinutes int        `yaml:"received_minutes"`
-	Difficulty      string     `yaml:"difficulty"`
-	Genre           string     `yaml:"genre"`
-	TargetMinutes   [2]int     `yaml:"-"`
-	TargetRaw       []int      `yaml:"target_minutes"`
-	Params          Params     `yaml:"params"`
-	Symptom         string     `yaml:"symptom"`
-	Causes          []Cause    `yaml:"causes"`
-	Variants        []Variant  `yaml:"variants"`
-	Reproducible    []string   `yaml:"reproducible_paths"`
-	Scripts         Scripts    `yaml:"-"`
-	Dir             string     `yaml:"-"`
-	templates       *templates `yaml:"-"`
+	ID              string `yaml:"id"`
+	Title           string `yaml:"title"`
+	Source          string `yaml:"source"`
+	Reporter        string `yaml:"reporter"`
+	Host            string `yaml:"host"`
+	ReceivedMinutes int    `yaml:"received_minutes"`
+	Difficulty      string `yaml:"difficulty"`
+	Genre           string `yaml:"genre"`
+	TargetMinutes   [2]int `yaml:"-"`
+	// TargetRaw は読み込みのためだけの値。長さを確かめて TargetMinutes に移すので、こちらは使わない。
+	// YAML のライブラリは非公開のフィールドを埋められないため公開にしている。
+	TargetRaw    []int      `yaml:"target_minutes"`
+	Params       Params     `yaml:"params"`
+	Symptom      string     `yaml:"symptom"`
+	Causes       []Cause    `yaml:"causes"`
+	Variants     []Variant  `yaml:"variants"`
+	Reproducible []string   `yaml:"reproducible_paths"`
+	Scripts      Scripts    `yaml:"-"`
+	Dir          string     `yaml:"-"`
+	templates    *templates `yaml:"-"`
 }
 
 // Cause は根本原因の選択肢。
