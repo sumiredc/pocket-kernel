@@ -1,0 +1,234 @@
+import PocketKernelKit
+import SwiftUI
+
+/// チケットの一覧（PRD UC-1）。
+struct TicketListView: View {
+    @Bindable var model: AppModel
+    @State private var discardTarget: TicketSummary?
+
+    var body: some View {
+        List {
+            Section {
+                Picker("状態", selection: $model.filter.scope) {
+                    ForEach(StatusScope.allCases, id: \.self) { scope in
+                        Text("\(scope.name) \(model.scopeCounts[scope] ?? 0)").tag(scope)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .listRowSeparator(.hidden)
+                if model.filter.activeConditionCount > 0 {
+                    activeConditions
+                }
+            }
+            if let session = model.session {
+                Section { activeRow(session) }
+            } else if let interrupted = model.interruptedTicket {
+                Section { interruptedRow(interrupted.ticket, seed: interrupted.seed) }
+            }
+            Section {
+                let items = model.visibleTickets
+                if items.isEmpty {
+                    ContentUnavailableView("該当なし", systemImage: "ticket")
+                } else {
+                    ForEach(items) { ticket in
+                        Button { Task { await open(ticket) } } label: {
+                            TicketRow(ticket: ticket, status: model.status(of: ticket.id))
+                        }
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("ticket-\(ticket.id)")
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("チケット")
+        .searchable(text: $model.filter.query, prompt: "検索")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { progress }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                filterMenu
+                sortMenu
+            }
+        }
+        .disabled(model.booting != nil)
+        .confirmationDialog(
+            discardTitle, isPresented: discardShown, titleVisibility: .visible, presenting: discardTarget
+        ) { ticket in
+            Button("破棄して開始", role: .destructive) { Task { await model.discardAndStart(ticket) } }
+            Button("キャンセル", role: .cancel) {}
+        } message: { _ in
+            Text("対応中の環境は失われます")
+        }
+    }
+
+    private func open(_ ticket: TicketSummary) async {
+        if await model.select(ticket) == .confirmDiscard { discardTarget = ticket }
+    }
+
+    private var discardTitle: String { "\(model.session?.ticket.id ?? "") を破棄しますか？" }
+
+    private var discardShown: Binding<Bool> {
+        Binding(get: { discardTarget != nil }, set: { if !$0 { discardTarget = nil } })
+    }
+
+    private var progress: some View {
+        let total = model.tickets.count
+        let done = model.resolvedCount
+        return Gauge(value: Double(done), in: 0...Double(max(total, 1))) {
+            Text("解決")
+        } currentValueLabel: {
+            Text("\(done)/\(total)").font(.caption2)
+        }
+        .gaugeStyle(.accessoryCircularCapacity)
+        .scaleEffect(0.6)
+        .accessibilityLabel("解決 \(done) / \(total)")
+        .accessibilityIdentifier("progress")
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("難易度", selection: $model.filter.difficulty) {
+                Text("すべて").tag(Difficulty?.none)
+                ForEach(Difficulty.allCases, id: \.self) { Text($0.name).tag(Difficulty?.some($0)) }
+            }
+            Picker("分類", selection: $model.filter.genre) {
+                Text("すべて").tag(Genre?.none)
+                ForEach(Genre.allCases, id: \.self) { g in
+                    Label(g.name, systemImage: g.symbol).tag(Genre?.some(g))
+                }
+            }
+        } label: {
+            Image(systemName: model.filter.activeConditionCount > 0
+                  ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+        .accessibilityLabel("絞り込み")
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("並べ替え", selection: $model.filter.sort) {
+                Label("受付の新しい順", systemImage: "clock").tag(SortOrder.newest)
+                Label("難易度順", systemImage: "chart.bar").tag(SortOrder.difficulty)
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel("並べ替え")
+    }
+
+    private var activeConditions: some View {
+        HStack {
+            if let d = model.filter.difficulty {
+                ConditionChip(label: d.name) { model.filter.difficulty = nil }
+            }
+            if let g = model.filter.genre {
+                ConditionChip(label: g.name, symbol: g.symbol) { model.filter.genre = nil }
+            }
+        }
+        .listRowSeparator(.hidden)
+    }
+
+    private func activeRow(_ session: ActiveSession) -> some View {
+        Button { model.isSessionPresented = true } label: {
+            HStack {
+                NamedIcon(symbol: TicketStatus.active.symbol, name: TicketStatus.active.name, tint: .green)
+                Text(session.ticket.id).monospaced()
+                Text(session.ticket.title).lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }
+        }
+        .foregroundStyle(.primary)
+        .accessibilityIdentifier("resume-active")
+    }
+
+    private func interruptedRow(_ ticket: TicketSummary, seed: Int64) -> some View {
+        HStack {
+            NamedIcon(symbol: TicketStatus.interrupted.symbol, name: TicketStatus.interrupted.name, tint: .orange)
+            VStack(alignment: .leading) {
+                Text("\(ticket.id) 中断").monospaced()
+                Text("seed \(String(seed))").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button { Task { await model.restartInterrupted() } } label: {
+                Label("再開", systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("restart-interrupted")
+            Button { model.dismissInterrupted() } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("閉じる")
+            .accessibilityIdentifier("dismiss-interrupted")
+        }
+    }
+}
+
+extension StatusScope {
+    var name: String {
+        switch self {
+        case .open: "未解決"
+        case .resolved: "解決済み"
+        case .all: "すべて"
+        }
+    }
+}
+
+/// 適用中の絞り込みの条件。押すと外れる
+struct ConditionChip: View {
+    let label: String
+    var symbol: String?
+    let remove: () -> Void
+
+    var body: some View {
+        Button(action: remove) {
+            HStack(spacing: 4) {
+                if let symbol { Image(systemName: symbol) }
+                Text(label)
+                Image(systemName: "xmark")
+            }
+            .font(.caption)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel("\(label) の条件を外す")
+    }
+}
+
+/// 一覧の 1 行
+struct TicketRow: View {
+    let ticket: TicketSummary
+    let status: TicketStatus
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let genre = Genre(rawValue: ticket.genre) {
+                NamedIcon(symbol: genre.symbol, name: genre.name, tint: .accentColor)
+                    .frame(width: 28)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(ticket.title).lineLimit(2)
+                HStack(spacing: 8) {
+                    Text(ticket.id).monospaced()
+                    if let source = Source(rawValue: ticket.source) {
+                        NamedIcon(symbol: source.symbol, name: source.name)
+                    }
+                    Label(ticket.host, systemImage: "server.rack").labelStyle(.titleAndIcon)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 6) {
+                NamedIcon(symbol: status.symbol, name: status.name, tint: status.tint)
+                    .accessibilityIdentifier("status-\(ticket.id)")
+                    .accessibilityValue(status.name)
+                HStack(spacing: 6) {
+                    DifficultyBars(difficulty: ticket.difficulty)
+                    Text(receivedLabel(ticket.receivedMinutes)).font(.caption).foregroundStyle(.secondary)
+                        .accessibilityLabel("受付から \(receivedLabel(ticket.receivedMinutes))")
+                }
+            }
+        }
+    }
+}

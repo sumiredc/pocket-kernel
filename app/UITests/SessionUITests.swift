@@ -1,0 +1,161 @@
+import XCTest
+
+/// PRD UC-1・UC-2・UC-4 の主なフローを、本物の Core と見本のチケットで確かめる。
+@MainActor
+final class SessionUITests: XCTestCase {
+    var d: AppDriver!
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        d = AppDriver()
+        d.launch()
+    }
+
+    // UC-1: 選ぶと対応画面がチケット側で開く
+    func testSelectOpensTicketSide() {
+        d.start("INC-2041")
+        XCTAssertTrue(d.app.descendants(matching: .any)["symptom"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(d.app.descendants(matching: .any)["seed"].firstMatch.exists)
+    }
+
+    // UC-2: 打った文字と別の文字列になる出力で、ターミナルの入出力を確かめる
+    func testTerminalRunsCommand() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("echo pk-$((40+2))")
+        XCTAssertTrue(d.waitTerminal(contains: "pk-42"), "出力が出ない: \(d.terminal.value ?? "")")
+    }
+
+    // UC-2: 一覧に戻っても環境は残り、対応中の行から同じ対応に戻れる
+    func testBackToListKeepsSession() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("echo pk-$((40+2))")
+        XCTAssertTrue(d.waitTerminal(contains: "pk-42"))
+        d.backToList()
+        XCTAssertEqual(d.status("INC-2041"), "対応中")
+        d.app.buttons["resume-active"].tap()
+        XCTAssertTrue(d.app.navigationBars["INC-2041"].waitForExistence(timeout: 10))
+        d.showTerminal()
+        XCTAssertTrue(d.waitTerminal(contains: "pk-42"), "同じ環境のターミナルに戻っていない")
+    }
+
+    // UC-2: 対応中に別のチケットを選ぶと破棄を確認する
+    func testOtherTicketAsksBeforeDiscard() {
+        d.start("INC-2041")
+        d.backToList()
+        d.ticket("INC-2087").tap()
+        let discard = d.app.buttons["破棄して開始"]
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        d.app.buttons["キャンセル"].tap()
+        XCTAssertEqual(d.status("INC-2041"), "対応中", "キャンセルなら対応中のまま")
+        d.ticket("INC-2087").tap()
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
+        XCTAssertTrue(d.app.navigationBars["INC-2087"].waitForExistence(timeout: 60))
+        d.backToList()
+        XCTAssertEqual(d.status("INC-2041"), "新規")
+        XCTAssertEqual(d.status("INC-2087"), "対応中")
+    }
+
+    // UC-4: リセットで開始直後に戻り、ターミナルは新しいセッションになる
+    func testResetRestoresInitialState() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("touch /root/pkmark; echo made-$((1+1))")
+        XCTAssertTrue(d.waitTerminal(contains: "made-2"))
+        d.app.buttons["reset"].tap()
+        d.app.alerts.buttons["戻す"].tap()
+        XCTAssertTrue(d.app.descendants(matching: .any)["toast"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertFalse((d.terminal.value as? String ?? "").contains("made-2"), "ターミナルの画面が初期状態になっていない")
+        d.type("test -e /root/pkmark; echo rc-$?")
+        XCTAssertTrue(d.waitTerminal(contains: "rc-1"), "リセット前に作ったファイルが残っている")
+        d.showTicket()
+        XCTAssertTrue(d.app.descendants(matching: .any)["activity-reset"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    // UC-4: 確認でキャンセルすると何も変わらない
+    func testResetCancelChangesNothing() {
+        d.start("INC-2041")
+        d.app.buttons["reset"].tap()
+        d.app.alerts.buttons["キャンセル"].tap()
+        XCTAssertFalse(d.app.descendants(matching: .any)["activity-reset"].firstMatch.exists)
+    }
+
+    // 停止: poweroff -f で止まったことを知らせ、リセットで戻れる
+    func testPoweroffShowsStoppedAndResetRecovers() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("poweroff -f")
+        XCTAssertTrue(d.app.descendants(matching: .any)["machine-stopped"].firstMatch.waitForExistence(timeout: 30))
+        d.app.buttons["reset"].tap()
+        d.app.alerts.buttons["戻す"].tap()
+        XCTAssertTrue(d.app.descendants(matching: .any)["toast"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertFalse(d.app.descendants(matching: .any)["machine-stopped"].firstMatch.exists)
+        d.type("echo back-$((3+4))")
+        XCTAssertTrue(d.waitTerminal(contains: "back-7"))
+    }
+
+    // 中断: 対応中にアプリが終了すると中断になり、同じ seed で始め直せる
+    func testTerminateMakesInterruptedAndRestartUsesSameSeed() {
+        d.start("INC-2041")
+        let seed = d.app.descendants(matching: .any)["seed"].firstMatch.label
+        d.app.terminate()
+        d.launch()
+        XCTAssertEqual(d.status("INC-2041"), "中断")
+        d.app.buttons["restart-interrupted"].tap()
+        XCTAssertTrue(d.app.navigationBars["INC-2041"].waitForExistence(timeout: 60))
+        XCTAssertEqual(d.app.descendants(matching: .any)["seed"].firstMatch.label, seed)
+    }
+
+    // UC-2: 補助バーの Ctrl はソフトウェアキーボードの次の 1 文字に効き、その後は戻る
+    func testCtrlKeyAppliesToNextCharacter() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("sleep 30; echo slept-$((2*3))")
+        d.app.buttons["key-Ctrl"].tap()
+        d.app.typeText("c")
+        d.type("echo after-$((2*4))")
+        XCTAssertTrue(d.waitTerminal(contains: "after-8", timeout: 10), "Ctrl+C で sleep が止まっていない")
+        XCTAssertFalse((d.terminal.value as? String ?? "").contains("slept-6"))
+        XCTAssertEqual(d.app.buttons["key-Ctrl"].value as? String, "オフ", "Ctrl は 1 文字の後に戻る")
+    }
+
+    // UC-2: 補助バーの ↑ で前のコマンドが出る
+    func testUpArrowRecallsHistory() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("echo up-$((5+5))")
+        XCTAssertTrue(d.waitTerminal(contains: "up-10"))
+        d.app.buttons["key-↑"].tap()
+        d.app.typeText("\n")
+        let p = NSPredicate { obj, _ in
+            ((obj as? XCUIElement)?.value as? String ?? "").components(separatedBy: "up-10").count - 1 >= 2
+        }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: d.terminal)], timeout: 10), .completed)
+    }
+
+    // UC-2: 端末の回転に合わせてターミナルの幅が変わる
+    func testRotationResizesTerminal() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("echo cols-$(stty size | cut -d' ' -f2)-end")
+        XCTAssertTrue(d.waitTerminal(contains: "-end"))
+        let before = cols(in: d.terminal.value as? String ?? "")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        sleep(1)
+        d.type("clear; echo cols-$(stty size | cut -d' ' -f2)-end")
+        let p = NSPredicate { obj, _ in
+            let c = self.cols(in: (obj as? XCUIElement)?.value as? String ?? "")
+            return c != nil && c != before
+        }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: d.terminal)], timeout: 10), .completed,
+                       "幅が変わらない（回転前 \(before ?? -1)）")
+    }
+
+    nonisolated private func cols(in text: String) -> Int? {
+        guard let r = text.range(of: #"cols-(\d+)-end"#, options: .regularExpression) else { return nil }
+        return Int(text[r].dropFirst(5).dropLast(4))
+    }
+}
