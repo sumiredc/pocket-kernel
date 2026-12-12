@@ -79,7 +79,25 @@ final class SessionUITests: XCTestCase {
         d.start("INC-2041")
         d.app.buttons["reset"].tap()
         d.app.alerts.buttons["キャンセル"].tap()
+        // 誤って Reset を呼んでいれば、数十 ms でトーストとアクティビティの行が出る。出ないことを待って確かめる
+        XCTAssertFalse(d.app.descendants(matching: .any)["toast"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(d.app.descendants(matching: .any)["activity-reset"].firstMatch.exists)
+    }
+
+    // PRD 3 章「アイコンの名前」: アイコンだけのボタンと表示は、長押しで名前が出る
+    func testLongPressShowsIconNames() {
+        d.ticket("INC-2041").press(forDuration: 1.2)
+        XCTAssertTrue(menuItem("新規").waitForExistence(timeout: 5), "一覧の行のアイコン（状態）")
+        XCTAssertTrue(menuItem("監視アラート").exists, "一覧の行のアイコン（起票の経路）")
+        d.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        d.start("INC-2041")
+        d.app.buttons["reset"].press(forDuration: 1.2)
+        XCTAssertTrue(menuItem("初期状態に戻す").waitForExistence(timeout: 5), "リセットのボタン")
+    }
+
+    /// 長押しで出る名前。押せない項目として出るので、同じ名前のボタンそのものと区別できる
+    private func menuItem(_ name: String) -> XCUIElement {
+        d.app.buttons.matching(NSPredicate(format: "label == %@ AND enabled == false", name)).firstMatch
     }
 
     // 停止: poweroff -f で止まったことを知らせ、リセットで戻れる

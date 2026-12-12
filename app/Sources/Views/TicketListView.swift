@@ -36,6 +36,8 @@ struct TicketListView: View {
                         }
                         .foregroundStyle(.primary)
                         .accessibilityIdentifier("ticket-\(ticket.id)")
+                        // 行の中のアイコンは、行の長押しでまとめて名前を出す（行のボタンが長押しを先に受けるため）
+                        .contextMenu { TicketRow.iconNames(ticket, status: model.status(of: ticket.id)) }
                     }
                 }
             }
@@ -50,7 +52,7 @@ struct TicketListView: View {
                 sortMenu
             }
         }
-        .disabled(model.booting != nil)
+        .disabled(model.isBusy)
         .confirmationDialog(
             discardTitle, isPresented: discardShown, titleVisibility: .visible, presenting: discardTarget
         ) { ticket in
@@ -87,6 +89,8 @@ struct TicketListView: View {
 
     private var filterMenu: some View {
         Menu {
+            // 開いたときに名前が見えるよう、見出しにする
+            Text("絞り込み")
             Picker("難易度", selection: $model.filter.difficulty) {
                 Text("すべて").tag(Difficulty?.none)
                 ForEach(Difficulty.allCases, id: \.self) { Text($0.name).tag(Difficulty?.some($0)) }
@@ -106,6 +110,7 @@ struct TicketListView: View {
 
     private var sortMenu: some View {
         Menu {
+            Text("並べ替え")
             Picker("並べ替え", selection: $model.filter.sort) {
                 Label("受付の新しい順", systemImage: "clock").tag(SortOrder.newest)
                 Label("難易度順", systemImage: "chart.bar").tag(SortOrder.difficulty)
@@ -159,7 +164,7 @@ struct TicketListView: View {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("閉じる")
+            .named("閉じる")
             .accessibilityIdentifier("dismiss-interrupted")
         }
     }
@@ -199,6 +204,14 @@ struct ConditionChip: View {
 struct TicketRow: View {
     let ticket: TicketSummary
     let status: TicketStatus
+
+    @ViewBuilder
+    static func iconNames(_ ticket: TicketSummary, status: TicketStatus) -> some View {
+        Text(status.name)
+        Text("難易度 \(ticket.difficulty.name)")
+        if let g = Genre(rawValue: ticket.genre) { Text(g.name) }
+        if let s = Source(rawValue: ticket.source) { Text(s.name) }
+    }
 
     var body: some View {
         HStack(spacing: 12) {

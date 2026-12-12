@@ -99,7 +99,15 @@ extension Difficulty {
     }
 }
 
-/// アイコンだけで示し、名前を長押しと VoiceOver で読めるようにする
+extension View {
+    /// アイコンだけのボタンや表示に名前を付ける。VoiceOver で読み、長押しで出す（PRD 3 章「アイコンの名前」）
+    func named(_ name: String) -> some View {
+        accessibilityLabel(name)
+            .contextMenu { Text(name) }
+    }
+}
+
+/// アイコンだけで示す表示
 struct NamedIcon: View {
     let symbol: String
     let name: String
@@ -108,9 +116,7 @@ struct NamedIcon: View {
     var body: some View {
         Image(systemName: symbol)
             .foregroundStyle(tint)
-            .accessibilityLabel(name)
-            .help(name)
-            .contextMenu { Text(name) }
+            .named(name)
     }
 }
 
@@ -127,8 +133,7 @@ struct DifficultyBars: View {
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("難易度 \(difficulty.name)")
-        .help("難易度 \(difficulty.name)")
+        .named("難易度 \(difficulty.name)")
     }
 }
 

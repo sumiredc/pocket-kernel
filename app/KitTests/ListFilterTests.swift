@@ -53,18 +53,26 @@ final class ListFilterTests: XCTestCase {
         var t = tickets
         t.append(.init(id: "INC-2000", title: "x", source: "alert", reporter: "r", host: "h",
                        receivedMinutes: 12, difficulty: .hard, genre: "log", targetMinutes: [1, 2]))
+        // 番号は小さいが受付が古い。難易度順では、同じ難易度の中は受付の新しい順、その次に番号の順（モックと同じ）
+        t.append(.init(id: "INC-1000", title: "y", source: "alert", reporter: "r", host: "h",
+                       receivedMinutes: 90, difficulty: .hard, genre: "log", targetMinutes: [1, 2]))
         var f = ListFilter()
         f.scope = .all
-        XCTAssertEqual(f.apply(t) { _ in .new }.map(\.id), ["INC-2000", "INC-2041", "INC-2087", "INC-2113"])
+        XCTAssertEqual(f.apply(t) { _ in .new }.map(\.id), ["INC-2000", "INC-2041", "INC-2087", "INC-2113", "INC-1000"])
         f.sort = .difficulty
-        XCTAssertEqual(f.apply(t) { _ in .new }.map(\.id), ["INC-2041", "INC-2087", "INC-2000", "INC-2113"])
+        XCTAssertEqual(f.apply(t) { _ in .new }.map(\.id), ["INC-2041", "INC-2087", "INC-2000", "INC-2113", "INC-1000"])
     }
 
     func testKeyBarBytes() {
         XCTAssertEqual(BarKey.esc.bytes, [0x1b])
         XCTAssertEqual(BarKey.tab.bytes, [0x09])
         XCTAssertEqual(BarKey.ctrlC.bytes, [0x03])
-        XCTAssertEqual(BarKey.pipe.bytes, Array("|".utf8))
+        XCTAssertEqual(BarKey.pipe.bytes, [0x7c])
+        XCTAssertEqual(BarKey.slash.bytes, [0x2f])
+        XCTAssertEqual(BarKey.tilde.bytes, [0x7e])
+        XCTAssertEqual(BarKey.dash.bytes, [0x2d])
+        XCTAssertEqual(BarKey.greater.bytes, [0x3e])
+        XCTAssertEqual(BarKey.star.bytes, [0x2a])
         XCTAssertNil(BarKey.ctrl.bytes, "Ctrl は SwiftTerm で次の 1 文字に効かせる")
         XCTAssertNil(BarKey.up.bytes, "矢印は端末のカーソルキーのモードで列が変わるので SwiftTerm に任せる")
     }

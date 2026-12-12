@@ -42,6 +42,17 @@ final class PKTerminalView: TerminalView, TerminalSink, TerminalViewDelegate {
         return (rows, cols)
     }
 
+    // 画面に出たら、今の行と列をコアに伝える。最初の見積もりと実際が同じだと sizeChanged が来ないため
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let d = self.terminalDimensions
+            self.onResize?(d.rows, d.cols)
+        }
+    }
+
     // MARK: TerminalSink
 
     func feed(_ data: Data) {

@@ -142,6 +142,8 @@ jobs:
     name: iOS build
     needs: [image]
     runs-on: macos-26
+    # UI テストが固まったときに、既定の 6 時間まで止まらないようにする
+    timeout-minutes: 60
     env:
       # Xcode の版はランナーにある中から固定して選ぶ
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -185,8 +187,11 @@ jobs:
       # ユニットテスト（偽物の Core）と UI テスト（本物の Core と VM）。端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ
       - name: Test (unit and UI)
         run: |
-          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          test -n "$udid" && [ "$udid" != null ] || { echo "::error::iPhone のシミュレータが無い"; exit 1; }
+          # 選んだ Xcode の SDK と同じ版のランタイムから選ぶ。ほかの版（ベータなど）を選ぶと実行先が見つからない
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-$(echo "$sdk" | tr . -)"
+          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$runtime" '[.devices[$rt][]? | select(.name | startswith("iPhone"))][0].udid')
+          test -n "$udid" && [ "$udid" != null ] || { echo "::error::iOS $sdk の iPhone のシミュレータが無い"; exit 1; }
           echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
           xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
       # 計測の画面は Debug ビルドにだけ入れる。Swift の型の名前はリフレクションのメタデータに残るので、Release の実行ファイルにあれば入っている

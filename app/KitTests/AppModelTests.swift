@@ -76,7 +76,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.notice, .startFailed("boom"))
         XCTAssertEqual(model.status(of: a.id), .new)
         XCTAssertEqual(readState(url)?.active, nil)
-        XCTAssertEqual(readState(url)?.resolved ?? ["INC-2113"], ["INC-2113"])
+        XCTAssertEqual(readState(url)?.resolved, ["INC-2113"])
     }
 
     func testStartFailureAfterDiscardDoesNotRestoreDiscarded() async {
@@ -185,12 +185,7 @@ final class AppModelTests: XCTestCase {
     func testStaleStartResultAfterDiscardIsDropped() async {
         let model = await makeModel()
         // 起動中に破棄された対応の Start の戻り値は捨てる
-        core.duringStart = { [unowned self] in
-            DispatchQueue.main.sync {
-                MainActor.assumeIsolated { _ = Task { await self.discardPending(model) } }
-            }
-            Thread.sleep(forTimeInterval: 0.05)
-        }
+        core.duringStart = { _ in onMainDuringCoreCall { await model.discardCurrent() } }
         let outcome = await model.select(a)
         XCTAssertEqual(outcome, .failed)
         XCTAssertNil(model.session)
@@ -208,8 +203,88 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(core.writes, [Data("ls\n".utf8)])
     }
 
-    private func discardPending(_ model: AppModel) async {
-        await model.discardCurrent()
+    func testStaleStartFailureAfterDiscardShowsNothing() async {
+        let model = await makeModel()
+        core.startError = CoreError("canceled")
+        core.duringStart = { _ in onMainDuringCoreCall { await model.discardCurrent() } }
+        let outcome = await model.select(a)
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertNil(model.notice, "破棄した対応の失敗は知らせない")
+    }
+
+    func testStaleResetSuccessAfterDiscardIsDropped() async {
+        let model = await makeModel()
+        await model.select(a)
+        core.duringReset = { onMainDuringCoreCall { await model.discardCurrent() } }
+        await model.reset()
+        XCTAssertNil(model.session)
+        XCTAssertNil(model.notice)
+        XCTAssertNil(readState(url)?.active)
+    }
+
+    func testStaleResetFailureAfterDiscardIsDropped() async {
+        let model = await makeModel()
+        await model.select(a)
+        let old = model.session!
+        core.resetError = CoreError("restore failed")
+        core.duringReset = { onMainDuringCoreCall { await model.discardCurrent() } }
+        await model.reset()
+        XCTAssertNil(model.session)
+        XCTAssertNotEqual(old.phase, .broken, "破棄した対応を「壊れた」にしない")
+    }
+
+    // レビューで見つかった順の入れ替わり: 復元中に一覧から始めると、どの対応のものでもない VM が残りうる
+    func testNoStartWhileResetting() async {
+        let model = await makeModel()
+        await model.select(a)
+        var during: [SelectOutcome] = []
+        core.duringReset = {
+            onMainDuringCoreCall {
+                XCTAssertTrue(model.isBusy)
+                during.append(await model.discardAndStart(self.b))
+                during.append(await model.select(Fixtures.tickets[2]))
+            }
+        }
+        await model.reset()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(during, [.failed, .failed])
+        XCTAssertEqual(core.calls, ["start INC-2041 100", "reset"], "復元中は Discard も Start も積まない")
+        XCTAssertEqual(model.session?.phase, .ready)
+    }
+
+    func testNoSecondStartWhileDiscardIsPending() async {
+        let model = await makeModel()
+        await model.select(a)
+        let first = Task { await model.discardAndStart(self.b) }
+        // Discard を待っている間に別のチケットを押しても受け付けない
+        await Task.yield()
+        XCTAssertTrue(model.isBusy)
+        let second = await model.select(Fixtures.tickets[2])
+        XCTAssertEqual(second, .failed)
+        _ = await first.value
+        XCTAssertEqual(core.calls, ["start INC-2041 100", "discard", "start INC-2087 100"])
+    }
+
+    func testStoppedDuringStartStaysStopped() async {
+        let model = await makeModel()
+        core.duringStart = { events in
+            events.machineStopped()
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        await model.select(a)
+        await drainMain()
+        XCTAssertEqual(model.session?.phase, .stopped)
+    }
+
+    func testResetClearsTerminalBeforeCallingCore() async {
+        let model = await makeModel()
+        await model.select(a)
+        var clearsDuringReset = -1
+        core.duringReset = { [unowned self] in
+            DispatchQueue.main.sync { MainActor.assumeIsolated { clearsDuringReset = self.terminals.last!.clears } }
+        }
+        await model.reset()
+        XCTAssertEqual(clearsDuringReset, 1, "Reset が新しいシェルを起動する前に画面を消す")
     }
 
     /// メインキューに積まれた出来事を流す

@@ -8,12 +8,15 @@ final class FakeCore: CoreService, @unchecked Sendable {
     var tickets: [TicketSummary] = Fixtures.tickets
     var startError: Error?
     var resetError: Error?
-    /// start の中で呼ぶ。テストが「起動中に何かが起きた」状況を作るため
-    var duringStart: (() -> Void)?
-    var lastEvents: TerminalEvents?
-    var writes: [Data] = []
+    /// start・reset の中で呼ぶ。テストが「起動中・復元中に何かが起きた」状況を作るため
+    var duringStart: ((TerminalEvents) -> Void)?
+    var duringReset: (() -> Void)?
+    private var _lastEvents: TerminalEvents?
+    private var _writes: [Data] = []
 
     var calls: [String] { lock.withLock { _calls } }
+    var lastEvents: TerminalEvents? { lock.withLock { _lastEvents } }
+    var writes: [Data] { lock.withLock { _writes } }
 
     private func record(_ s: String) { lock.withLock { _calls.append(s) } }
 
@@ -21,8 +24,8 @@ final class FakeCore: CoreService, @unchecked Sendable {
 
     func start(ticketID: String, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
         record("start \(ticketID) \(seed)")
-        lastEvents = events
-        duringStart?()
+        lock.withLock { _lastEvents = events }
+        duringStart?(events)
         if let startError { throw startError }
         return Fixtures.view(ticketID, seed: seed)
     }
@@ -30,17 +33,27 @@ final class FakeCore: CoreService, @unchecked Sendable {
     func session() throws -> SessionView { throw CoreError("not used") }
 
     func writeInput(_ data: Data) throws {
-        lock.withLock { writes.append(data) }
+        lock.withLock { _writes.append(data) }
     }
 
     func resize(rows: Int, cols: Int) throws { record("resize \(rows)x\(cols)") }
 
     func reset() throws {
         record("reset")
+        duringReset?()
         if let resetError { throw resetError }
     }
 
     func discard() throws { record("discard") }
+}
+
+/// コアのキューの中から、メインスレッドで f を動かし始め、少し待つ。
+/// 「コアの呼び出しの最中に利用者が操作した」状況を作るため
+func onMainDuringCoreCall(_ f: @escaping @MainActor () async -> Void) {
+    DispatchQueue.main.sync {
+        MainActor.assumeIsolated { _ = Task { await f() } }
+    }
+    Thread.sleep(forTimeInterval: 0.05)
 }
 
 @MainActor

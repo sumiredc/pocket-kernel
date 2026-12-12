@@ -1,19 +1,20 @@
+import PocketKernelKit
 import SwiftUI
 
 @main
 struct PocketKernelApp: App {
+    // 画面の状態はアプリに 1 つだけ作る。計測の画面のときは製品の Core もモデルも作らない（VM を同時に 2 台動かさないため、docs/measurements.md）
+    @State private var model: AppModel? = LaunchOptions.measure ? nil : RootView.makeModel(stateURL: LaunchOptions.stateURL)
+
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
-            if LaunchOptions.measure {
-                // 計測の画面のときは製品の Core を作らない。VM を同時に 2 台動かさないため（docs/measurements.md）
-                MeasureView()
+            if let model {
+                RootView(model: model)
             } else {
-                RootView(stateURL: LaunchOptions.stateURL)
+                #if DEBUG
+                MeasureView()
+                #endif
             }
-            #else
-            RootView(stateURL: LaunchOptions.stateURL)
-            #endif
         }
     }
 }
@@ -34,10 +35,12 @@ enum LaunchOptions {
         return support.appendingPathComponent("state.json")
     }
 
-    #if DEBUG
     static var measure: Bool {
+        #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         return args.contains("-measure") || args.contains("-autorun")
+        #else
+        return false
+        #endif
     }
-    #endif
 }

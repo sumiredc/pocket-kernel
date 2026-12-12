@@ -82,12 +82,14 @@ public final class AppModel {
 
     @ObservationIgnored private var core: CoreService?
     @ObservationIgnored private var pending: ActiveSession?
+    /// 開始・破棄の操作の途中（Discard を待っている間を含む）
+    private var operating = false
     @ObservationIgnored private let store: StateStore
     @ObservationIgnored private let runner = CoreRunner()
     @ObservationIgnored private let makeTerminal: @MainActor () -> TerminalSink
     @ObservationIgnored private let randomSeed: () -> Int64
 
-    /// 起動時に一度だけ作る。前回の対応中は中断に移す（docs/design.md 7 章）。
+    /// アプリに 1 つだけ作る。前回の対応中を中断に移すのは attach のとき。
     public init(
         store: StateStore,
         makeTerminal: @escaping @MainActor () -> TerminalSink,
@@ -96,13 +98,15 @@ public final class AppModel {
         self.store = store
         self.makeTerminal = makeTerminal
         self.randomSeed = randomSeed
-        store.launched()
         saved = store.state
     }
 
-    /// コアを作れたら渡す。一覧を読む。
+    /// コアを作れたら、起動につき 1 回だけ渡す。前回の対応中を中断に移し（docs/design.md 7 章）、一覧を読む。
     public func attach(core: CoreService) async {
+        guard self.core == nil else { return }
         self.core = core
+        store.launched()
+        saved = store.state
         do {
             tickets = try await runner.run { try core.listTickets() }
             load = .ready
@@ -117,6 +121,12 @@ public final class AppModel {
     }
 
     // MARK: - 一覧
+
+    /// 開始・破棄・リセットの途中。この間は一覧からの開始とリセットを受け付けない。
+    /// 受け付けると、コアに積まれた呼び出しの順が入れ替わり、どの対応のものでもない VM が残りうる
+    public var isBusy: Bool {
+        operating || booting != nil || session?.phase == .resetting
+    }
 
     public func status(of id: String) -> TicketStatus {
         ticketStatus(id, activeTicket: session?.ticket.id, saved: saved)
@@ -144,6 +154,7 @@ public final class AppModel {
     /// 一覧でチケットを選んだ。
     @discardableResult
     public func select(_ ticket: TicketSummary) async -> SelectOutcome {
+        guard !isBusy else { return .failed }
         if let session {
             if session.ticket.id == ticket.id {
                 isSessionPresented = true
@@ -151,12 +162,17 @@ public final class AppModel {
             }
             return .confirmDiscard
         }
+        operating = true
+        defer { operating = false }
         return await start(ticket, seed: nil)
     }
 
     /// 破棄を了承した: 対応中の環境を破棄してから、新しい環境を起動する。
     @discardableResult
     public func discardAndStart(_ ticket: TicketSummary, seed: Int64? = nil) async -> SelectOutcome {
+        guard !isBusy else { return .failed }
+        operating = true
+        defer { operating = false }
         await discardCurrent()
         return await start(ticket, seed: seed)
     }
@@ -164,7 +180,9 @@ public final class AppModel {
     /// 中断の行から、同じ seed で始め直す。
     @discardableResult
     public func restartInterrupted() async -> SelectOutcome {
-        guard let (ticket, seed) = interruptedTicket else { return .failed }
+        guard !isBusy, let (ticket, seed) = interruptedTicket else { return .failed }
+        operating = true
+        defer { operating = false }
         return await start(ticket, seed: seed)
     }
 
@@ -190,7 +208,8 @@ public final class AppModel {
             pending = nil
             booting = nil
             s.view = view
-            s.phase = .ready
+            // 起動の途中で止まったと知らされていたら、停止のままにする
+            if s.phase == .starting { s.phase = .ready }
             s.activity = [.filed(reporter: ticket.reporter, source: ticket.source, receivedMinutes: ticket.receivedMinutes), .started]
             session = s
             store.started(ticket: ticket.id, seed: seed)
@@ -224,12 +243,13 @@ public final class AppModel {
     // MARK: - 環境を初期状態に戻す（PRD UC-4）
 
     public func reset() async {
-        guard let core, let s = session, s.phase == .ready || s.phase == .stopped else { return }
+        guard let core, !operating, let s = session, s.phase == .ready || s.phase == .stopped else { return }
         s.phase = .resetting
+        // 呼ぶ前に消す。Reset は新しいシェルを起動してから戻るので、後で消すと新しいプロンプトまで消えうる
+        s.terminal.clear()
         do {
             try await runner.run { try core.reset() }
             guard session === s else { return }
-            s.terminal.clear()
             s.phase = .ready
             s.activity.append(.reset)
             notice = .resetDone
@@ -248,6 +268,9 @@ public final class AppModel {
 
     /// リセットに失敗した後、一覧に戻る。今の環境は残らない。
     public func leaveAfterBroken() async {
+        guard !operating else { return }
+        operating = true
+        defer { operating = false }
         isSessionPresented = false
         await discardCurrent()
     }

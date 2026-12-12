@@ -3,9 +3,11 @@ import SwiftUI
 
 /// 製品の画面の根。コアを作り、一覧と対応画面を出す。
 struct RootView: View {
-    @State private var model: AppModel
+    @Bindable var model: AppModel
 
-    init(stateURL: URL) {
+    /// アプリに 1 つだけ作る（PocketKernelApp が持つ）
+    @MainActor
+    static func makeModel(stateURL: URL) -> AppModel {
         let box = ModelBox()
         let model = AppModel(store: StateStore(url: stateURL), makeTerminal: {
             let view = PKTerminalView()
@@ -14,7 +16,7 @@ struct RootView: View {
             return view
         })
         box.model = model
-        _model = State(initialValue: model)
+        return model
     }
 
     var body: some View {

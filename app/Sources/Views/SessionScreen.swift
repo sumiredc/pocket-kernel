@@ -34,7 +34,7 @@ struct SessionScreen: View {
                 Button { confirmReset = true } label: {
                     Image(systemName: "arrow.counterclockwise")
                 }
-                .accessibilityLabel("初期状態に戻す")
+                .named("初期状態に戻す")
                 .accessibilityIdentifier("reset")
                 .disabled(!(session.phase == .ready || session.phase == .stopped))
             }
@@ -43,7 +43,7 @@ struct SessionScreen: View {
             Button("キャンセル", role: .cancel) {}
             Button("戻す", role: .destructive) { Task { await model.reset() } }
         } message: {
-            Text("アクティビティは残ります")
+            Text("コマンドの履歴とアクティビティは残ります")
         }
         .alert("初期状態に戻せませんでした", isPresented: brokenShown) {
             Button("同じ seed で始め直す") { Task { await model.restartAfterBroken() } }
@@ -58,6 +58,8 @@ struct SessionScreen: View {
                         try? await Task.sleep(for: .seconds(1.5))
                         if model.notice == .resetDone { model.notice = nil }
                     }
+                    // 消える前に画面を離れても、次に開いたときにまた出さない
+                    .onDisappear { if model.notice == .resetDone { model.notice = nil } }
             }
         }
         .overlay {
