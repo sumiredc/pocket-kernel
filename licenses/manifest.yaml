@@ -1,0 +1,99 @@
+# アプリに入るソフトウェアのライセンスの一覧（licenses.json）を作るための、機械で読めない判断の正（docs/design.md 10 章）。
+# core/cmd/licenses がこれと、go list・build/apk-installed・app/Package.resolved を突き合わせる。
+# 見つけたものがここに無い、ここにあるのに見つからない、版が違う、のどれでも生成は止まる。
+
+app:
+  name: pocket-kernel
+  license: GPL-2.0-only
+  text: LICENSE
+
+# アプリにリンクしてよいライセンス（GPLv2 と両立するもの。設計 1 章）。Apache-2.0 は入れない。
+compatible: [MIT, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, GPL-2.0-only, GPL-2.0-or-later, LGPL-2.1-or-later]
+
+# GOOS=ios で go list -deps ./mobile したときにリンクされるモジュール。
+# 主モジュールは app に、github.com/goccy/linuxwasm2go は go_linux の items にまとめる。
+go_modules:
+  github.com/goccy/go-linux:
+    license: MIT
+    url: https://github.com/goccy/go-linux
+  github.com/goccy/go-yaml:
+    license: MIT
+    url: https://github.com/goccy/go-yaml
+
+# gomobile bind が生成物に入れる bind のパッケージ
+gomobile:
+  module: golang.org/x/mobile
+  license: BSD-3-Clause
+  url: https://github.com/golang/mobile
+
+go_runtime:
+  license: BSD-3-Clause
+  url: https://go.dev/
+
+# go-linux v0.1.1 の THIRD-PARTY.md から書き写した、linuxwasm2go（カーネルと initramfs）の中身。
+# text は go-linux のモジュールの中のパス。版を上げたら THIRD-PARTY.md を読み直す。
+go_linux:
+  go_linux_version: v0.1.1
+  linuxwasm2go_version: v0.1.0
+  items:
+    - name: Linux
+      version: 7.3.8
+      license: GPL-2.0-only
+      text: licenses/unkernel/LICENSE
+    - name: BusyBox
+      version: 1.37.0-r31
+      license: GPL-2.0-only
+      text: licenses/unkernel/LICENSE
+    - name: unkernel のプログラム（kw）
+      version: v0.3.0-261207-8a09fc1
+      license: GPL-2.0-or-later
+      text: licenses/unkernel/LICENSE
+    - name: musl
+      version: 1.2.5
+      license: MIT
+      text: licenses/musl/COPYRIGHT
+    - name: Zig の libc と compiler_rt
+      version: 0.16.0
+      license: MIT
+      text: licenses/zig/LICENSE
+
+# app/Package.resolved の各パッケージ。linked: true のものは version を書き、版が変わったら読み直す。
+swift:
+  swiftterm:
+    linked: true
+    version: 1.99.6
+    license: MIT
+    text: licenses/swift/SwiftTerm.LICENSE
+  swift-png:
+    linked: false
+    reason: SwiftTerm は linux・windows・wasi・android でだけ使う（Package.swift の graphicsDependencies）
+  h:
+    linked: false
+    reason: swift-png の依存で、swift-png と同じく iOS ではリンクされない
+  swift-argument-parser:
+    linked: false
+    reason: SwiftTerm のコマンド termcast だけが使い、ライブラリ SwiftTerm は使わない
+
+# Alpine の L: の値のうち、SPDX の識別子でないもの。式として読む前に置き換える。
+alpine_aliases:
+  Public Domain: LicenseRef-Public-Domain
+  Public-Domain: LicenseRef-Public-Domain
+
+# 特定のパッケージにだけ使う別名
+alpine_package_aliases:
+  lsof:
+    custom: LicenseRef-lsof
+  # SPDX に LGPL-1.0 は無い。上流の blkid.c は版を書かずに LGPL としている
+  blkid:
+    LGPL-1.0-only: LicenseRef-LGPL-unversioned
+
+license_refs:
+  LicenseRef-Public-Domain:
+    text: licenses/texts/Public-Domain.txt
+    origin: このリポジトリで書いた説明（文を持たないため）
+  LicenseRef-LGPL-unversioned:
+    text: licenses/texts/LGPL-unversioned.txt
+    origin: util-linux v2.41.6 の misc-utils/blkid.c と Documentation/licenses/COPYING.LGPL-2.1-or-later
+  LicenseRef-lsof:
+    text: licenses/texts/lsof.txt
+    origin: lsof 4.99.4 の COPYING（https://github.com/lsof-org/lsof）
