@@ -172,14 +172,23 @@ jobs:
           path: ${{ github.workspace }}/build
       - name: Build Core.xcframework
         run: scripts/build-xcframework.sh
+      # Swift Package の依存の版は app/Package.resolved が正。生成したプロジェクトへ写す
       - name: Generate Xcode project
-        working-directory: app
-        run: xcodegen generate
+        run: scripts/gen-xcodeproj.sh
       # Debug は計測の画面のコードを、Release は製品の画面をビルドする。どちらかだけだと、もう一方の壊れに気づけない
+      # -onlyUsePackageVersionsFromResolvedFile: app/Package.resolved の版だけを使う。
+      # -skipPackagePluginValidation: SwiftTerm のビルド時のプラグイン（git で版を読む）を、信頼の操作なしで動かす
       - name: Build app (Debug)
-        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
       - name: Build app (Release)
-        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Release -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Release -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
+      # ユニットテスト（偽物の Core）と UI テスト（本物の Core と VM）。端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ
+      - name: Test (unit and UI)
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          test -n "$udid" && [ "$udid" != null ] || { echo "::error::iPhone のシミュレータが無い"; exit 1; }
+          echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
+          xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
       # 計測の画面は Debug ビルドにだけ入れる。Swift の型の名前はリフレクションのメタデータに残るので、Release の実行ファイルにあれば入っている
       - name: Release has no measurement code
         run: |

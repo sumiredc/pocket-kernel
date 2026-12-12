@@ -28,26 +28,27 @@ flowchart LR
 
 ## 計測の手順
 
-実機に Xcode から直接入れて測る手順。シミュレータでは、下の起動引数で自動で動かせる。
+実機に Xcode から直接入れて測る手順。計測の画面は Debug ビルドで起動引数 `-measure` を付けたときだけ、製品の画面の代わりに出る。そのときは製品の `Core` を作らないので、VM が同時に 2 台動くことはない。シミュレータでは、下の起動引数 `-autorun` で自動で動かせる。
 
 必要なもの: Go 1.26 以上、Docker、Xcode、xcodegen、iPhone と USB ケーブル。
 
 ```sh
 scripts/build-image.sh
 PK_GUEST_MEMORY_MB=256 scripts/build-xcframework.sh
-(cd app && xcodegen generate)
+scripts/gen-xcodeproj.sh
 open app/PocketKernel.xcodeproj
 ```
 
 1. iPhone の自動ロックを「なし」にしておく（計測の画面も、計測中は自動ロックを止める）
 2. Xcode で、ターゲット PocketKernel の Signing & Capabilities で Team を選ぶ
-3. iPhone を Mac につなぎ、実行先に選ぶ。スキームの構成は Debug のまま Run する
-4. アプリの「計測」を押す。終わったら右上の共有ボタンで結果の文字列を書き出す
-5. `PK_GUEST_MEMORY_MB=128 scripts/build-xcframework.sh` で作り直し、3〜4 をもう一度行う
+3. Product → Scheme → Edit Scheme の Run → Arguments で、起動引数に `-measure` を足す
+4. iPhone を Mac につなぎ、実行先に選ぶ。スキームの構成は Debug のまま Run する
+5. 計測の画面の「計測」を押す。終わったら右上の共有ボタンで結果の文字列を書き出す
+6. `PK_GUEST_MEMORY_MB=128 scripts/build-xcframework.sh` で作り直し、4〜5 をもう一度行う
 
 VM の起動が仮想アドレス空間の不足で失敗する場合は、Signing & Capabilities で Extended Virtual Addressing を足して試す。
 
-シミュレータでは、起動引数 `-autorun` で計測が自動で始まり、結果がアプリの `Documents/result.txt` にも書かれる。
+シミュレータでは、起動引数 `-autorun`（`-measure` を含む）で計測の画面が出て計測が自動で始まり、結果がアプリの `Documents/result.txt` にも書かれる。
 
 ```sh
 xcrun simctl launch <UDID> dev.pocketkernel.app -autorun
