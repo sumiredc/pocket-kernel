@@ -229,7 +229,8 @@ jobs:
         run: xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelKitTests
       # UI テストは本物の Core と VM で動く。ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがあるので、
       # 失敗したテストは 1 回だけやり直す。UI テストは失敗するとテストのプロセスが起動し直すので、やり直しも新しいプロセスで動かす
-      # （-test-repetition-relaunch-enabled が無いと、起動し直した時点でやり直しが消える）。
+      # （-test-repetition-relaunch-enabled が無いと、起動し直した時点でやり直しが消える）。この設定では 1 件でも失敗すると
+      # UI テストを全部もう一度動かすので、そのときだけ時間が約 2 倍になる。
       # やり直したテストは warning に名前を出し、結果のバンドルを成果物に残す。不安定なテストを隠さないため
       - name: UI tests
         id: ui
@@ -240,8 +241,8 @@ jobs:
           status=$?
           set -e
           if [ -d "$rb" ]; then
-            # やり直したテストは、Repetition（First Run・Retry 1）を子に持つ
-            retried=$(xcrun xcresulttool get test-results tests --path "$rb" | jq -r '.. | objects | select(.nodeType == "Test Case" and any(.children[]?; .nodeType == "Repetition")) | "\(.nodeIdentifier) \(.result)"')
+            # やり直すと、全部のテストが Repetition（First Run・Retry 1）を子に持つ。そのうち 1 回でも失敗したものを出す
+            retried=$(xcrun xcresulttool get test-results tests --path "$rb" | jq -r '.. | objects | select(.nodeType == "Test Case" and any(.children[]?; .nodeType == "Repetition" and .result == "Failed")) | "\(.nodeIdentifier) \(.result)"')
             if [ -n "$retried" ]; then
               echo "retried=true" >> "$GITHUB_OUTPUT"
               while read -r line; do echo "::warning::UI テストをやり直した: $line"; done <<< "$retried"
