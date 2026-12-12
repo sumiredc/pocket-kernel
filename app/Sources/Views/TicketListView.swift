@@ -53,11 +53,10 @@ struct TicketListView: View {
             }
         }
         .disabled(model.isBusy)
-        .confirmationDialog(
-            discardTitle, isPresented: discardShown, titleVisibility: .visible, presenting: discardTarget
-        ) { ticket in
-            Button("破棄して開始", role: .destructive) { Task { await model.discardAndStart(ticket) } }
+        // alert にする。iOS 26 の confirmationDialog はキャンセルのボタンを出さず、外を押して閉じる形になるため
+        .alert(discardTitle, isPresented: discardShown, presenting: discardTarget) { ticket in
             Button("キャンセル", role: .cancel) {}
+            Button("破棄して開始", role: .destructive) { Task { await model.discardAndStart(ticket) } }
         } message: { _ in
             Text("対応中の環境は失われます")
         }

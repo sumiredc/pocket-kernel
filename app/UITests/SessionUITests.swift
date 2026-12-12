@@ -45,9 +45,9 @@ final class SessionUITests: XCTestCase {
         d.start("INC-2041")
         d.backToList()
         d.ticket("INC-2087").tap()
-        let discard = d.app.buttons["破棄して開始"]
+        let discard = d.app.alerts.buttons["破棄して開始"]
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
-        d.app.buttons["キャンセル"].tap()
+        d.app.alerts.buttons["キャンセル"].tap()
         XCTAssertEqual(d.status("INC-2041"), "対応中", "キャンセルなら対応中のまま")
         d.ticket("INC-2087").tap()
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
