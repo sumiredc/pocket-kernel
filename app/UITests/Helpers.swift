@@ -8,6 +8,8 @@ final class AppDriver {
 
     /// 同じテストの中で終了と起動をまたぐときは、同じ置き場所を使う
     func launch() {
+        // 回転のテストの後も縦で始める（向きはテストをまたいで残る）
+        XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["-pk-state-dir", stateDir]
         app.launch()
         XCTAssertTrue(app.navigationBars["チケット"].waitForExistence(timeout: 30), "一覧が出ない")

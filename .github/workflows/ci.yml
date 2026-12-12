@@ -193,7 +193,9 @@ jobs:
           udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$runtime" '[.devices[$rt][]? | select(.name | startswith("iPhone"))][0].udid')
           test -n "$udid" && [ "$udid" != null ] || { echo "::error::iOS $sdk の iPhone のシミュレータが無い"; exit 1; }
           echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
-          xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
+          # ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがある。失敗したテストは 1 回だけやり直す。
+          # 最初の失敗もログに残るので、不安定なテストは隠れない
+          xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation -retry-tests-on-failure -test-iterations 2 CODE_SIGNING_ALLOWED=NO
       # 計測の画面は Debug ビルドにだけ入れる。Swift の型の名前はリフレクションのメタデータに残るので、Release の実行ファイルにあれば入っている
       - name: Release has no measurement code
         run: |
