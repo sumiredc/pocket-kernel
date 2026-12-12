@@ -1,11 +1,55 @@
-# Xcode プロジェクトの正。xcodegen generate で PocketKernel.xcodeproj を作る（.xcodeproj はリポジトリに入れない）。
+# Xcode プロジェクトの正。scripts/gen-xcodeproj.sh で PocketKernel.xcodeproj を作る（.xcodeproj はリポジトリに入れない）。
 # 前提: scripts/build-image.sh で build/base.img、scripts/build-xcframework.sh で build/Core.xcframework を作っておく。
 name: PocketKernel
 options:
   bundleIdPrefix: dev.pocketkernel
   deploymentTarget:
     iOS: "17.0"
+packages:
+  # 版を固定する。依存の版は app/Package.resolved で固定する（scripts/gen-xcodeproj.sh が生成したプロジェクトへ写す）
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.99.6
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
 targets:
+  # 画面のロジック。Core.xcframework にも SwiftTerm にも依存しない（偽物の CoreService でユニットテストするため）
+  PocketKernelKit:
+    type: framework
+    platform: iOS
+    sources:
+      - Kit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.kit
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+  PocketKernelKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - KitTests
+    dependencies:
+      - target: PocketKernelKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.kit.tests
+        GENERATE_INFOPLIST_FILE: YES
+  PocketKernelUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: PocketKernel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: PocketKernel
   PocketKernel:
     type: application
     platform: iOS
@@ -16,6 +60,9 @@ targets:
     dependencies:
       - framework: ../build/Core.xcframework
         embed: false
+      - target: PocketKernelKit
+        embed: true
+      - package: SwiftTerm
     # 見本のチケットを、設計 1 章の同梱リソースの名前 Tickets/ で入れる
     postCompileScripts:
       - name: Copy tickets
@@ -31,12 +78,19 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel
-        TARGETED_DEVICE_FAMILY: "1"
-        CODE_SIGN_STYLE: Automatic
         # gomobile の Go のランタイムが res_9_* を使う
         OTHER_LDFLAGS: ["-lresolv"]
         # 上のスクリプトはリポジトリの tickets-sample/ を読むので、スクリプトのサンドボックスを外す
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        SWIFT_VERSION: "5.0"
         # Core.xcframework に x86_64 のシミュレータの slice は無い（scripts/build-xcframework.sh）
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+schemes:
+  PocketKernel:
+    build:
+      targets:
+        PocketKernel: all
+    test:
+      config: Debug
+      targets:
+        - PocketKernelKitTests
+        - PocketKernelUITests

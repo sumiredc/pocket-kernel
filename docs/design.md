@@ -50,10 +50,10 @@ flowchart TB
 | パス | 中身 |
 |---|---|
 | `core/` | Go のコア（モジュール）。`mobile/`・`session/`・`ticket/`、イメージ変換のコマンド `cmd/imagebuild/` |
-| `app/` | Swift のアプリ（Xcode プロジェクト） |
+| `app/` | Swift のアプリ。`project.yml`（xcodegen）が正で、`.xcodeproj` は `scripts/gen-xcodeproj.sh` で作る。`Kit/` は画面のロジック（コアを `CoreService` の protocol 越しにだけ使い、偽物でユニットテストする）、`Sources/` は画面と本物のコアを包む実装、`KitTests/` と `UITests/` がテスト。Swift Package の依存の版は `Package.resolved` が正 |
 | `image/` | 同梱イメージの Dockerfile |
 | `tickets-sample/` | 公開してよい見本のチケット（Easy・Medium・Hard を 1 件ずつ）。開発と品質テストに使う |
-| `scripts/` | イメージと `.xcframework` を作るスクリプト、文書のリンクを確かめるスクリプト |
+| `scripts/` | イメージと `.xcframework` と Xcode プロジェクトを作るスクリプト、文書のリンクを確かめるスクリプト |
 | `mock/` | 画面の見た目と流れを示す HTML のモック。テストは持たない |
 | `spikes/` | 技術検証。製品のコードからは参照しない |
 | `.github/` | CI（GitHub Actions）と Dependabot の設定 |

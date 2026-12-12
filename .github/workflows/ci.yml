@@ -142,6 +142,8 @@ jobs:
     name: iOS build
     needs: [image]
     runs-on: macos-26
+    # UI テストが固まったときに、既定の 6 時間まで止まらないようにする
+    timeout-minutes: 60
     env:
       # Xcode の版はランナーにある中から固定して選ぶ
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -172,14 +174,28 @@ jobs:
           path: ${{ github.workspace }}/build
       - name: Build Core.xcframework
         run: scripts/build-xcframework.sh
+      # Swift Package の依存の版は app/Package.resolved が正。生成したプロジェクトへ写す
       - name: Generate Xcode project
-        working-directory: app
-        run: xcodegen generate
+        run: scripts/gen-xcodeproj.sh
       # Debug は計測の画面のコードを、Release は製品の画面をビルドする。どちらかだけだと、もう一方の壊れに気づけない
+      # -onlyUsePackageVersionsFromResolvedFile: app/Package.resolved の版だけを使う。
+      # -skipPackagePluginValidation: SwiftTerm のビルド時のプラグイン（git で版を読む）を、信頼の操作なしで動かす
       - name: Build app (Debug)
-        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
       - name: Build app (Release)
-        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Release -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Release -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
+      # ユニットテスト（偽物の Core）と UI テスト（本物の Core と VM）。端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ
+      - name: Test (unit and UI)
+        run: |
+          # 選んだ Xcode の SDK と同じ版のランタイムから選ぶ。ほかの版（ベータなど）を選ぶと実行先が見つからない
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-$(echo "$sdk" | tr . -)"
+          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$runtime" '[.devices[$rt][]? | select(.name | startswith("iPhone"))][0].udid')
+          test -n "$udid" && [ "$udid" != null ] || { echo "::error::iOS $sdk の iPhone のシミュレータが無い"; exit 1; }
+          echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
+          # ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがある。失敗したテストは 1 回だけやり直す。
+          # 最初の失敗もログに残るので、不安定なテストは隠れない
+          xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation -retry-tests-on-failure -test-iterations 2 CODE_SIGNING_ALLOWED=NO
       # 計測の画面は Debug ビルドにだけ入れる。Swift の型の名前はリフレクションのメタデータに残るので、Release の実行ファイルにあれば入っている
       - name: Release has no measurement code
         run: |
