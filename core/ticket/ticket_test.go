@@ -106,8 +106,28 @@ func TestValidate(t *testing.T) {
 		"id がディレクトリ名と違う":               {"id: TST-1", "id: TST-9"},
 		"params の choice と int":        {`word: { choice: ["alpha", "beta"] }`, `word: { choice: ["a"], int: [1, 2] }`},
 		"params の中の知らない項目":             {`word: { choice: ["alpha", "beta"] }`, `word: { choice: ["alpha"], extra: 1 }`},
+		"target_minutes の要素が 3 つ":      {"target_minutes: [1, 2]", "target_minutes: [1, 2, 3]"},
+		"target_minutes の要素が 1 つ":      {"target_minutes: [1, 2]", "target_minutes: [5]"},
+		"引用符の無い 0 始まりの数":               {`word: { choice: ["alpha", "beta"] }`, `word: { choice: [0644, "beta"] }`},
+		"引用符の無い小数":                     {`word: { choice: ["alpha", "beta"] }`, `word: { choice: [1.10, "beta"] }`},
+		"引用符の無い 16 進数":                 {"id: TST-1", "id: 0x1F"},
+		"並びの中の空の値":                     {`word: { choice: ["alpha", "beta"] }`, `word: { choice: ["alpha", ~] }`},
+		"アンカーとエイリアス":                   {`word: { choice: ["alpha", "beta"] }`, "word: &w { choice: [\"alpha\", \"beta\"] }\n  other: *w"},
+		"params の名前が明示キー":              {`word: { choice: ["alpha", "beta"] }`, "? word\n  : { choice: [\"alpha\", \"beta\"] }"},
 		"2 つ目の variant のテンプレートの参照先が無い": {"explanation: 解説 two", "explanation: \"{{.nothing}}\""},
 		"ヒントの段階数が variant で違う":         {"hints: [ヒント 1, ヒント 2, ヒント 3]\n    explanation: 解説 two", "hints: [ヒント 1, ヒント 2]\n    explanation: 解説 two"},
+	}
+	// 別の理由で断られていないことを、エラーの文で確かめるもの
+	wantErr := map[string]string{
+		"知らない項目":                  "unknown",
+		"params の中の知らない項目":        "extra",
+		"target_minutes の要素が 3 つ": "target_minutes",
+		"引用符の無い 0 始まりの数":          "0644 は引用符で囲む",
+		"引用符の無い小数":                "1.10 は引用符で囲む",
+		"引用符の無い 16 進数":            "0x1F は引用符で囲む",
+		"並びの中の空の値":                "空の値",
+		"アンカーとエイリアス":              "アンカー",
+		"params の名前が明示キー":         "params の名前は文字列で書く",
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -121,8 +141,13 @@ func TestValidate(t *testing.T) {
 				os.WriteFile(filepath.Join(dir, f), b, 0o644)
 			}
 			os.WriteFile(filepath.Join(dir, "ticket.yaml"), []byte(strings.Replace(string(base), c[0], c[1], 1)), 0o644)
-			if _, err := Load(dir); err == nil {
+			_, err := Load(dir)
+			if err == nil {
 				t.Fatal("誤りのある ticket.yaml を読めてしまった")
+			}
+			// TempDir のパスにはテスト名が入るので、パスを除いた文で確かめる
+			if want, ok := wantErr[name]; ok && !strings.Contains(strings.ReplaceAll(err.Error(), dir, ""), want) {
+				t.Fatalf("エラーに %q が無い: %v", want, err)
 			}
 		})
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
 )
 
 // Ticket は読み込んだチケット 1 件。正解・解説・模範手順・スクリプトを含むので、
@@ -28,7 +29,8 @@ type Ticket struct {
 	ReceivedMinutes int        `yaml:"received_minutes"`
 	Difficulty      string     `yaml:"difficulty"`
 	Genre           string     `yaml:"genre"`
-	TargetMinutes   [2]int     `yaml:"target_minutes"`
+	TargetMinutes   [2]int     `yaml:"-"`
+	TargetRaw       []int      `yaml:"target_minutes"`
 	Params          Params     `yaml:"params"`
 	Symptom         string     `yaml:"symptom"`
 	Causes          []Cause    `yaml:"causes"`
@@ -83,7 +85,11 @@ func (p *Params) UnmarshalYAML(n ast.Node) error {
 		return fmt.Errorf("params は対応表で書く（%d 行目）", n.GetToken().Position.Line)
 	}
 	for _, e := range entries {
-		name := e.Key.GetToken().Value
+		key, ok := e.Key.(*ast.StringNode)
+		if !ok {
+			return fmt.Errorf("params の名前は文字列で書く（%d 行目）", e.Key.GetToken().Position.Line)
+		}
+		name := key.Value
 		var raw struct {
 			Choice []string `yaml:"choice"`
 			Int    []int    `yaml:"int"`
@@ -99,6 +105,60 @@ func (p *Params) UnmarshalYAML(n ast.Node) error {
 			param.Int = &[2]int{raw.Int[0], raw.Int[1]}
 		}
 		*p = append(*p, param)
+	}
+	return nil
+}
+
+// decimalInt は、引用符の無いまま文字列にも数にも同じ値で読める整数の書き方。
+var decimalInt = regexp.MustCompile(`^(0|-?[1-9][0-9]*)$`)
+
+// checkScalars は、書いたとおりの文字列として読めない書き方を断る。
+// YAML のライブラリは、引用符の無い 0644 や 1.10 を数として読んでから文字列に直すため、
+// choice やテキストに書いた値が黙って 420 や 1.1 に変わる。アンカーとエイリアスも、
+// params の中を読み直すときに引き継がれないので使わない。
+func checkScalars(data []byte) error {
+	f, err := parser.ParseBytes(data, 0)
+	if err != nil {
+		return err
+	}
+	var bad error
+	for _, doc := range f.Docs {
+		ast.Walk(visitor(func(n ast.Node) bool {
+			if bad != nil {
+				return false
+			}
+			line := n.GetToken().Position.Line
+			switch n := n.(type) {
+			case *ast.IntegerNode:
+				if !decimalInt.MatchString(n.GetToken().Value) {
+					bad = fmt.Errorf("%d 行目: %s は引用符で囲む（書いたとおりの文字列として読めない）", line, n.GetToken().Value)
+				}
+			case *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
+				bad = fmt.Errorf("%d 行目: %s は引用符で囲む（小数は使わない）", line, n.GetToken().Value)
+			case *ast.BoolNode:
+				if v := n.GetToken().Value; v != "true" && v != "false" {
+					bad = fmt.Errorf("%d 行目: %s は引用符で囲む", line, v)
+				}
+			case *ast.AnchorNode, *ast.AliasNode, *ast.MergeKeyNode, *ast.TagNode:
+				bad = fmt.Errorf("%d 行目: アンカー・エイリアス・タグは使わない", line)
+			case *ast.SequenceNode:
+				for _, v := range n.Values {
+					if _, ok := v.(*ast.NullNode); ok {
+						bad = fmt.Errorf("%d 行目: 並びに空の値（~ や null）を書かない", v.GetToken().Position.Line)
+					}
+				}
+			}
+			return bad == nil
+		}), doc)
+	}
+	return bad
+}
+
+type visitor func(ast.Node) bool
+
+func (v visitor) Visit(n ast.Node) ast.Visitor {
+	if v(n) {
+		return v
 	}
 	return nil
 }
@@ -124,9 +184,16 @@ func Load(dir string) (*Ticket, error) {
 		return nil, err
 	}
 	var t Ticket
+	if err := checkScalars(data); err != nil {
+		return nil, fmt.Errorf("%s/ticket.yaml: %w", dir, err)
+	}
 	if err := yaml.UnmarshalWithOptions(data, &t, yaml.DisallowUnknownField()); err != nil {
 		return nil, fmt.Errorf("%s/ticket.yaml: %w", dir, err)
 	}
+	if len(t.TargetRaw) != 2 {
+		return nil, fmt.Errorf("%s/ticket.yaml: target_minutes は [最小, 最大] で書く", dir)
+	}
+	t.TargetMinutes = [2]int{t.TargetRaw[0], t.TargetRaw[1]}
 	t.Dir = dir
 	for name, dst := range map[string]*string{"setup.sh": &t.Scripts.Setup, "verify.sh": &t.Scripts.Verify, "fix.sh": &t.Scripts.Fix} {
 		b, err := os.ReadFile(filepath.Join(dir, name))
