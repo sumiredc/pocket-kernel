@@ -3,7 +3,6 @@
 package ticket
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -14,29 +13,34 @@ import (
 	"strconv"
 	"text/template"
 
-	"go.yaml.in/yaml/v3"
+	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
 )
 
 // Ticket は読み込んだチケット 1 件。正解・解説・模範手順・スクリプトを含むので、
 // このままコアの外（Swift）に渡さない。
 type Ticket struct {
-	ID              string     `yaml:"id"`
-	Title           string     `yaml:"title"`
-	Source          string     `yaml:"source"`
-	Reporter        string     `yaml:"reporter"`
-	Host            string     `yaml:"host"`
-	ReceivedMinutes int        `yaml:"received_minutes"`
-	Difficulty      string     `yaml:"difficulty"`
-	Genre           string     `yaml:"genre"`
-	TargetMinutes   [2]int     `yaml:"target_minutes"`
-	Params          Params     `yaml:"params"`
-	Symptom         string     `yaml:"symptom"`
-	Causes          []Cause    `yaml:"causes"`
-	Variants        []Variant  `yaml:"variants"`
-	Reproducible    []string   `yaml:"reproducible_paths"`
-	Scripts         Scripts    `yaml:"-"`
-	Dir             string     `yaml:"-"`
-	templates       *templates `yaml:"-"`
+	ID              string `yaml:"id"`
+	Title           string `yaml:"title"`
+	Source          string `yaml:"source"`
+	Reporter        string `yaml:"reporter"`
+	Host            string `yaml:"host"`
+	ReceivedMinutes int    `yaml:"received_minutes"`
+	Difficulty      string `yaml:"difficulty"`
+	Genre           string `yaml:"genre"`
+	TargetMinutes   [2]int `yaml:"-"`
+	// TargetRaw は読み込みのためだけの値。長さを確かめて TargetMinutes に移すので、こちらは使わない。
+	// YAML のライブラリは非公開のフィールドを埋められないため公開にしている。
+	TargetRaw    []int      `yaml:"target_minutes"`
+	Params       Params     `yaml:"params"`
+	Symptom      string     `yaml:"symptom"`
+	Causes       []Cause    `yaml:"causes"`
+	Variants     []Variant  `yaml:"variants"`
+	Reproducible []string   `yaml:"reproducible_paths"`
+	Scripts      Scripts    `yaml:"-"`
+	Dir          string     `yaml:"-"`
+	templates    *templates `yaml:"-"`
 }
 
 // Cause は根本原因の選択肢。
@@ -69,28 +73,94 @@ type Param struct {
 // Params は定義順を保った Param の並び。乱数はこの順に引く（docs/design.md 2.2）。
 type Params []Param
 
-// UnmarshalYAML は params の対応表を、定義順を保って読む。
-func (p *Params) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind != yaml.MappingNode {
-		return fmt.Errorf("params は対応表で書く（%d 行目）", n.Line)
+// UnmarshalYAML は params の対応表を、定義順を保って読む。中の知らない項目も断る。
+func (p *Params) UnmarshalYAML(n ast.Node) error {
+	var entries []*ast.MappingValueNode
+	switch m := n.(type) {
+	case *ast.NullNode:
+		return nil
+	case *ast.MappingNode:
+		entries = m.Values
+	case *ast.MappingValueNode:
+		entries = []*ast.MappingValueNode{m}
+	default:
+		return fmt.Errorf("params は対応表で書く（%d 行目）", n.GetToken().Position.Line)
 	}
-	for i := 0; i < len(n.Content); i += 2 {
-		name, body := n.Content[i].Value, n.Content[i+1]
+	for _, e := range entries {
+		key, ok := e.Key.(*ast.StringNode)
+		if !ok {
+			return fmt.Errorf("params の名前は文字列で書く（%d 行目）", e.Key.GetToken().Position.Line)
+		}
+		name := key.Value
 		var raw struct {
 			Choice []string `yaml:"choice"`
 			Int    []int    `yaml:"int"`
 		}
-		if err := body.Decode(&raw); err != nil {
-			return fmt.Errorf("params.%s: %w", name, err)
+		if err := yaml.NodeToValue(e.Value, &raw, yaml.DisallowUnknownField()); err != nil {
+			return fmt.Errorf("params.%s（%d 行目）: %w", name, e.Key.GetToken().Position.Line, err)
 		}
 		param := Param{Name: name, Choice: raw.Choice}
 		if raw.Int != nil {
 			if len(raw.Int) != 2 {
-				return fmt.Errorf("params.%s: int は [最小, 最大] で書く", name)
+				return fmt.Errorf("params.%s（%d 行目）: int は [最小, 最大] で書く", name, e.Key.GetToken().Position.Line)
 			}
 			param.Int = &[2]int{raw.Int[0], raw.Int[1]}
 		}
 		*p = append(*p, param)
+	}
+	return nil
+}
+
+// decimalInt は、引用符の無いまま文字列にも数にも同じ値で読める整数の書き方。
+var decimalInt = regexp.MustCompile(`^(0|-?[1-9][0-9]*)$`)
+
+// checkScalars は、書いたとおりの文字列として読めない書き方を断る。
+// YAML のライブラリは、引用符の無い 0644 や 1.10 を数として読んでから文字列に直すため、
+// choice やテキストに書いた値が黙って 420 や 1.1 に変わる。アンカーとエイリアスも、
+// params の中を読み直すときに引き継がれないので使わない。
+func checkScalars(data []byte) error {
+	f, err := parser.ParseBytes(data, 0)
+	if err != nil {
+		return err
+	}
+	var bad error
+	for _, doc := range f.Docs {
+		ast.Walk(visitor(func(n ast.Node) bool {
+			if bad != nil {
+				return false
+			}
+			line := n.GetToken().Position.Line
+			switch n := n.(type) {
+			case *ast.IntegerNode:
+				if !decimalInt.MatchString(n.GetToken().Value) {
+					bad = fmt.Errorf("%d 行目: %s は引用符で囲む（書いたとおりの文字列として読めない）", line, n.GetToken().Value)
+				}
+			case *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
+				bad = fmt.Errorf("%d 行目: %s は引用符で囲む（小数は使わない）", line, n.GetToken().Value)
+			case *ast.BoolNode:
+				if v := n.GetToken().Value; v != "true" && v != "false" {
+					bad = fmt.Errorf("%d 行目: %s は引用符で囲む", line, v)
+				}
+			case *ast.AnchorNode, *ast.AliasNode, *ast.MergeKeyNode, *ast.TagNode:
+				bad = fmt.Errorf("%d 行目: アンカー・エイリアス・タグは使わない", line)
+			case *ast.SequenceNode:
+				for _, v := range n.Values {
+					if _, ok := v.(*ast.NullNode); ok {
+						bad = fmt.Errorf("%d 行目: 並びに空の値（~ や null）を書かない", v.GetToken().Position.Line)
+					}
+				}
+			}
+			return bad == nil
+		}), doc)
+	}
+	return bad
+}
+
+type visitor func(ast.Node) bool
+
+func (v visitor) Visit(n ast.Node) ast.Visitor {
+	if v(n) {
+		return v
 	}
 	return nil
 }
@@ -116,11 +186,16 @@ func Load(dir string) (*Ticket, error) {
 		return nil, err
 	}
 	var t Ticket
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&t); err != nil {
+	if err := checkScalars(data); err != nil {
 		return nil, fmt.Errorf("%s/ticket.yaml: %w", dir, err)
 	}
+	if err := yaml.UnmarshalWithOptions(data, &t, yaml.DisallowUnknownField()); err != nil {
+		return nil, fmt.Errorf("%s/ticket.yaml: %w", dir, err)
+	}
+	if len(t.TargetRaw) != 2 {
+		return nil, fmt.Errorf("%s/ticket.yaml: target_minutes は [最小, 最大] で書く", dir)
+	}
+	t.TargetMinutes = [2]int{t.TargetRaw[0], t.TargetRaw[1]}
 	t.Dir = dir
 	for name, dst := range map[string]*string{"setup.sh": &t.Scripts.Setup, "verify.sh": &t.Scripts.Verify, "fix.sh": &t.Scripts.Fix} {
 		b, err := os.ReadFile(filepath.Join(dir, name))
