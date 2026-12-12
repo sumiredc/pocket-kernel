@@ -10,7 +10,15 @@ public protocol CoreService: AnyObject, Sendable {
     func writeInput(_ data: Data) throws
     func resize(rows: Int, cols: Int) throws
     func reset() throws
+    func openHint() throws -> SessionView
+    /// 選んだ根本原因の id で解決を報告する
+    func report(causeIDs: [String]) throws -> ReportResult
+    func giveUp() throws -> Review
+    /// 終了した対応の結果。終了の状態でしか返らない
+    func review() throws -> Review
     func discard() throws
+    /// Review のコマンドの履歴に入る、リセットした位置の印（mobile.ResetMark）
+    var resetMark: String { get }
 }
 
 /// ターミナルの出力と出来事。コアの goroutine から呼ばれる。

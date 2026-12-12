@@ -34,7 +34,11 @@ struct RootView: View {
                 NavigationStack {
                     TicketListView(model: model)
                         .navigationDestination(isPresented: $model.isSessionPresented) {
-                            if let session = model.session {
+                            // 結果の画面は対応画面と同じページで差し替える。確認の alert が閉じる途中に
+                            // 別の画面を present すると、その present が落ちることがあるため
+                            if let result = model.result {
+                                ResultScreen(model: model, result: result)
+                            } else if let session = model.session {
                                 SessionScreen(model: model, session: session)
                             }
                         }
@@ -59,7 +63,21 @@ struct RootView: View {
         } message: {
             if case .startFailed(let message) = model.notice { Text(message) }
         }
+        .alert("結果を表示できませんでした", isPresented: resultUnavailableShown) {
+            Button("OK") { model.notice = nil }
+        } message: {
+            if case .resultUnavailable(let resolved) = model.notice {
+                Text(resolved ? "解決済みとして記録しました" : "ギブアップとして記録しました")
+            }
+        }
         .task { await loadCore() }
+    }
+
+    private var resultUnavailableShown: Binding<Bool> {
+        Binding(get: {
+            if case .resultUnavailable = model.notice { return true }
+            return false
+        }, set: { if !$0 { model.notice = nil } })
     }
 
     private let startFailedTitle = "起動できませんでした"

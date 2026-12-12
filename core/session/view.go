@@ -86,6 +86,7 @@ func (e *Engine) review() Review {
 	return Review{
 		Outcome: e.outcome, ID: e.inst.Ticket.ID, Seed: e.inst.Seed, HintsOpened: e.hints, Reports: e.reports,
 		Correct: causeViews(e.inst.CorrectCauses()), Explanation: e.inst.Explanation, Steps: e.inst.Steps,
-		History: slices.Clone(e.history),
+		// 1 つも打っていなくても null ではなく [] にする。Swift は配列として読むため
+		History: append([]string{}, e.history...),
 	}
 }

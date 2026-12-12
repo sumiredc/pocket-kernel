@@ -38,6 +38,25 @@ final class RealCore: CoreService, @unchecked Sendable {
     func reset() throws { try wrap { try core.reset() } }
     func discard() throws { try wrap { try core.discard() } }
 
+    func openHint() throws -> SessionView {
+        try decode(call { core.openHint($0) })
+    }
+
+    func report(causeIDs: [String]) throws -> ReportResult {
+        let ids = String(decoding: try JSONEncoder().encode(causeIDs), as: UTF8.self)
+        return try decode(call { core.report(ids, error: $0) })
+    }
+
+    func giveUp() throws -> Review {
+        try decode(call { core.giveUp($0) })
+    }
+
+    func review() throws -> Review {
+        try decode(call { core.review($0) })
+    }
+
+    var resetMark: String { MobileResetMark }
+
     private func call(_ f: (NSErrorPointer) -> String) throws -> String {
         var err: NSError?
         let s = f(&err)

@@ -174,3 +174,21 @@ func TestReportJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 1 つもコマンドを打たずに終えても、履歴は null ではなく空の配列で返る。Swift は配列として読む。
+func TestReviewHistoryIsArrayWithoutCommands(t *testing.T) {
+	c := newCore(t)
+	if _, err := c.Start("TST-1", 1, 24, 80, &recorder{}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := c.GiveUp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r struct {
+		History *[]string `json:"history"`
+	}
+	if err := json.Unmarshal([]byte(g), &r); err != nil || r.History == nil {
+		t.Fatalf("history が配列でない: %v %s", err, g)
+	}
+}

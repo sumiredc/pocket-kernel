@@ -6,6 +6,43 @@ public enum Activity: Equatable, Sendable {
     case filed(reporter: String, source: String, receivedMinutes: Int)
     case started
     case reset
+    /// 開いたヒント（段階は 1 から）
+    case hint(level: Int, text: String)
+    /// 報告した原因（文）と差し戻しの結果
+    case rejected(causes: [String], envOK: Bool, causeOK: Bool)
+}
+
+/// 報告の結果（PRD UC-5）。
+public enum ReportOutcome: Equatable, Sendable {
+    case resolved
+    /// 差し戻し。どちらを満たしていないかだけを持つ
+    case rejected(envOK: Bool, causeOK: Bool)
+    /// 確認できなかった。報告回数に数えない
+    case unverified
+    /// 報告を受け付けなかった、またはコアがエラーを返した（採点の途中で止まった、など）
+    case failed
+}
+
+/// 結果の画面に出すもの（PRD UC-6）。Review に無い値は、対応 1 件の側が持っていたものを足す。
+public struct ResultState: Equatable, Sendable {
+    public let review: Review
+    public let ticket: TicketSummary
+    public let hintTotal: Int
+    /// ギブアップの前から解決済みだったか
+    public let wasResolvedBefore: Bool
+    public let resetMark: String
+
+    public var resolved: Bool { review.outcome == "resolved" }
+
+    /// コマンドの履歴。リセットの印は区切りにする
+    public var historyLines: [HistoryLine] {
+        review.history.map { $0 == resetMark ? .reset : .command($0) }
+    }
+}
+
+public enum HistoryLine: Equatable, Sendable {
+    case command(String)
+    case reset
 }
 
 /// 対応 1 件。Start が成功してから、Discard するか対応が終わるまで続く。
@@ -17,6 +54,8 @@ public final class ActiveSession: Identifiable {
         case starting
         case ready
         case resetting
+        /// 解決の報告を確かめている
+        case reporting
         /// VM の中でプログラムを動かせなくなった（docs/design.md 4 章の「停止」）。リセットで戻る
         case stopped
         /// リセットの復元に失敗した（docs/design.md 4 章の「壊れた」）
@@ -31,6 +70,8 @@ public final class ActiveSession: Identifiable {
     public internal(set) var view: SessionView?
     public internal(set) var phase: Phase = .starting
     public internal(set) var activity: [Activity] = []
+    /// 直前の報告の結果（報告の画面に出す）
+    public internal(set) var lastReport: ReportOutcome?
 
     init(ticket: TicketSummary, seed: Int64, terminal: TerminalSink) {
         self.ticket = ticket
@@ -53,6 +94,8 @@ public enum SelectOutcome: Equatable, Sendable {
 public enum Notice: Equatable, Sendable {
     case startFailed(String)
     case resetDone
+    /// 解決・ギブアップは記録したが、結果を受け取れなかった
+    case resultUnavailable(resolved: Bool)
 }
 
 /// 画面の状態と、コアの呼び出しの順序を持つ。
@@ -76,6 +119,8 @@ public final class AppModel {
     public private(set) var booting: TicketSummary?
     /// 対応画面を開いているか
     public var isSessionPresented = false
+    /// 結果の画面（解決・ギブアップの後）
+    public var result: ResultState?
     public var notice: Notice?
     /// Start に渡すターミナルの大きさ。画面の大きさとフォントから計算して入れる
     public var terminalSize = (rows: 24, cols: 80)
@@ -125,7 +170,7 @@ public final class AppModel {
     /// 開始・破棄・リセットの途中。この間は一覧からの開始とリセットを受け付けない。
     /// 受け付けると、コアに積まれた呼び出しの順が入れ替わり、どの対応のものでもない VM が残りうる
     public var isBusy: Bool {
-        operating || booting != nil || session?.phase == .resetting
+        operating || booting != nil || session?.phase == .resetting || session?.phase == .reporting
     }
 
     public func status(of id: String) -> TicketStatus {
@@ -214,6 +259,8 @@ public final class AppModel {
             session = s
             store.started(ticket: ticket.id, seed: seed)
             saved = store.state
+            // 前の結果が残っていると、対応画面のページに結果の画面が出てしまう
+            result = nil
             isSessionPresented = true
             return .started
         } catch {
@@ -275,6 +322,138 @@ public final class AppModel {
         await discardCurrent()
     }
 
+    // MARK: - ヒント（PRD UC-3）
+
+    public func openHint() async {
+        guard let core, !isBusy, let s = session, let view = s.view,
+              s.phase == .ready || s.phase == .stopped, view.hints.count < view.hintTotal else { return }
+        // 開いている間は 2 回目を受け付けない（素早く 2 回押して 2 段階開かないように）
+        operating = true
+        defer { operating = false }
+        do {
+            let next = try await runner.run { try core.openHint() }
+            guard session === s else { return }
+            s.view = next
+            if let text = next.hints.last {
+                s.activity.append(.hint(level: next.hints.count, text: text))
+            }
+        } catch {
+            // すべて開いた後などに呼ばれた。画面はそのまま
+        }
+    }
+
+    // MARK: - 解決の報告（PRD UC-5）
+
+    /// 選んだ原因（並び順どおりの id）で報告する。
+    @discardableResult
+    public func report(causeIDs: [String]) async -> ReportOutcome {
+        guard let core, !isBusy, !causeIDs.isEmpty, let s = session, s.phase == .ready,
+              let view = s.view else { return .failed }
+        // 画面の並び順どおりにする
+        let ordered = view.causes.map(\.id).filter { causeIDs.contains($0) }
+        s.phase = .reporting
+        let outcome: ReportOutcome
+        do {
+            let r = try await runner.run { try core.report(causeIDs: ordered) }
+            guard session === s else { return .failed }
+            switch r.outcome {
+            case "resolved":
+                // コアはもう終了している。Review を受け取れなくても解決は記録する（設計 7 章）
+                await finish(s, resolved: true) { try core.review() }
+                return .resolved
+            case "rejected":
+                let env = r.envOK ?? false, cause = r.causeOK ?? false
+                let texts = view.causes.filter { ordered.contains($0.id) }.map(\.text)
+                s.activity.append(.rejected(causes: texts, envOK: env, causeOK: cause))
+                outcome = .rejected(envOK: env, causeOK: cause)
+            default:
+                outcome = .unverified
+            }
+            if let fresh = try? await runner.run({ try core.session() }), session === s { s.view = fresh }
+        } catch {
+            guard session === s else { return .failed }
+            // コアが Report を終えた後に失敗した（デコードなど）なら、コアは終了している。Report で終了になるのは解決だけ（設計 4 章）
+            if let review = try? await runner.run({ try core.review() }), session === s {
+                await finish(s, resolved: true) { review }
+                return .resolved
+            }
+            outcome = .failed
+        }
+        if s.phase == .reporting { s.phase = .ready }
+        s.lastReport = outcome
+        return outcome
+    }
+
+    // MARK: - ギブアップ（PRD UC-8）
+
+    public func giveUp() async {
+        guard let core, !isBusy, let s = session, s.phase == .ready || s.phase == .stopped else { return }
+        operating = true
+        defer { operating = false }
+        let review: Review
+        do {
+            review = try await runner.run { try core.giveUp() }
+        } catch {
+            // コアがギブアップを終えた後に失敗した（デコードなど）なら、コアは終了している。Review が取れるかで見分ける
+            guard session === s, (try? await runner.run({ try core.review() })) != nil else {
+                return // 受け付けなかった。対応はそのまま続く
+            }
+            await finish(s, resolved: false) { try core.review() }
+            return
+        }
+        guard session === s else { return }
+        await finish(s, resolved: false) { review }
+    }
+
+    /// 解決・ギブアップの後: 先に保存し、結果を受け取って結果の画面に進み、Discard して空きに戻す。
+    /// 結果の画面に要る値はすべてここで持つので、結果の画面をどう離れても Discard を呼び忘れない。
+    /// 結果を受け取れなかったら、一覧に戻って知らせる（記録はもう済んでいる）
+    private func finish(_ s: ActiveSession, resolved: Bool, review fetch: @escaping @Sendable () throws -> Review) async {
+        guard let core, session === s else { return }
+        let wasResolved = saved.resolved.contains(s.ticket.id)
+        store.finished(ticket: s.ticket.id, resolved: resolved)
+        saved = store.state
+        let review = try? await runner.run(fetch)
+        session = nil
+        if let review {
+            // 対応画面のページはそのまま残し、中身を結果の画面に差し替える（閉じるのは closeResult）
+            result = ResultState(
+                review: review, ticket: s.ticket, hintTotal: s.view?.hintTotal ?? 0,
+                wasResolvedBefore: wasResolved, resetMark: core.resetMark
+            )
+        } else {
+            isSessionPresented = false
+            notice = .resultUnavailable(resolved: resolved)
+        }
+        try? await runner.run { try core.discard() }
+    }
+
+    // MARK: - 始め直す（PRD UC-7）
+
+    /// 対応画面のメニューから（確認の後）。今の環境を破棄して、同じ seed で始める
+    @discardableResult
+    public func restartSession() async -> SelectOutcome {
+        guard let s = session else { return .failed }
+        return await discardAndStart(s.ticket, seed: s.seed)
+    }
+
+    /// 結果の画面から。環境はもう破棄しているので、同じ seed で始めるだけ
+    @discardableResult
+    public func restartFromResult() async -> SelectOutcome {
+        guard let r = result, !isBusy, session == nil else { return .failed }
+        result = nil
+        isSessionPresented = false
+        operating = true
+        defer { operating = false }
+        return await start(r.ticket, seed: r.review.seed)
+    }
+
+    /// 結果の画面から一覧に戻る
+    public func closeResult() {
+        result = nil
+        isSessionPresented = false
+    }
+
     // MARK: - ターミナル
 
     public func write(_ data: Data) {
@@ -296,7 +475,7 @@ public final class AppModel {
         case .shellRestarted:
             s.terminal.feed(Data("\r\n[シェルを起動し直しました]\r\n".utf8))
         case .machineStopped:
-            if s.phase == .ready || s.phase == .starting { s.phase = .stopped }
+            if s.phase == .ready || s.phase == .starting || s.phase == .reporting { s.phase = .stopped }
         }
     }
 }

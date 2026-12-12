@@ -7,6 +7,11 @@ struct SessionScreen: View {
     let session: ActiveSession
     @State private var tab: Tab = .ticket
     @State private var confirmReset = false
+    @State private var confirmRestart = false
+    @State private var confirmGiveUp = false
+    @State private var showHints = false
+    @State private var showReport = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     enum Tab: Hashable { case ticket, terminal }
 
@@ -26,6 +31,10 @@ struct SessionScreen: View {
             case .terminal:
                 terminal
             }
+            // 横向きのターミナルはキーボードで高さが無くなるので、ヒントと報告はチケットの側から使う
+            if !(tab == .terminal && verticalSizeClass == .compact) {
+                actionBar
+            }
         }
         .navigationTitle(session.ticket.id)
         .navigationBarTitleDisplayMode(.inline)
@@ -36,14 +45,55 @@ struct SessionScreen: View {
                 }
                 .named("初期状態に戻す")
                 .accessibilityIdentifier("reset")
-                .disabled(!(session.phase == .ready || session.phase == .stopped))
+                .disabled(model.isBusy || !(session.phase == .ready || session.phase == .stopped))
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { confirmRestart = true } label: {
+                        Label("同じ seed で最初から", systemImage: "repeat")
+                    }
+                    .accessibilityIdentifier("menu-restart")
+                    Button(role: .destructive) { confirmGiveUp = true } label: {
+                        Label("ギブアップ", systemImage: "flag")
+                    }
+                    .accessibilityIdentifier("menu-giveup")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .named("メニュー")
+                .accessibilityIdentifier("menu")
+                .disabled(model.isBusy || !(session.phase == .ready || session.phase == .stopped))
+            }
+        }
+        .navigationBarBackButtonHidden(model.isBusy)
+        .alert("seed \(String(session.seed)) で最初から？", isPresented: $confirmRestart) {
+            Button("キャンセル", role: .cancel) {}
+            Button("最初から") { Task { await model.restartSession() } }
+        } message: {
+            Text("ヒントと履歴は消えます")
+        }
+        .alert("ギブアップしますか？", isPresented: $confirmGiveUp) {
+            Button("キャンセル", role: .cancel) {}
+            Button("ギブアップ", role: .destructive) { Task { await model.giveUp() } }
+        } message: {
+            Text(model.saved.resolved.contains(session.ticket.id)
+                 ? "正解を表示します。解決済みのまま変わりません"
+                 : "正解を表示します。解決済みにはなりません")
+        }
+        .sheet(isPresented: $showHints) {
+            HintSheet(model: model, session: session)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showReport) {
+            ReportSheet(model: model, session: session)
+                .presentationDetents([.large])
+                .interactiveDismissDisabled(session.phase == .reporting)
         }
         .alert("初期状態に戻しますか？", isPresented: $confirmReset) {
             Button("キャンセル", role: .cancel) {}
             Button("戻す", role: .destructive) { Task { await model.reset() } }
         } message: {
-            Text("コマンドの履歴とアクティビティは残ります")
+            Text("ヒント、コマンドの履歴とアクティビティは残ります")
         }
         .alert("初期状態に戻せませんでした", isPresented: brokenShown) {
             Button("同じ seed で始め直す") { Task { await model.restartAfterBroken() } }
@@ -67,6 +117,31 @@ struct SessionScreen: View {
                 ProgressView().controlSize(.large)
             }
         }
+    }
+
+    /// ヒントと解決の報告（PRD 7 章: よく使う操作は直接押せる）
+    private var actionBar: some View {
+        let opened = session.view?.hints.count ?? 0
+        let total = session.view?.hintTotal ?? 0
+        return HStack(spacing: 12) {
+            Button { showHints = true } label: {
+                Label("\(opened)/\(total)", systemImage: "lightbulb")
+            }
+            .buttonStyle(.bordered)
+            .named("ヒント \(opened)/\(total)")
+            .disabled(model.isBusy)
+            .accessibilityIdentifier("hints")
+            Button { showReport = true } label: {
+                Label("解決を報告", systemImage: "checkmark")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("report")
+            // 停止の間は報告できない（コアも対応中だけ受け付ける）
+            .disabled(session.phase != .ready && session.phase != .reporting)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
     }
 
     private var brokenShown: Binding<Bool> {
@@ -164,6 +239,18 @@ struct ActivityRow: View {
         case .reset:
             Label("環境をリセット", systemImage: "arrow.counterclockwise")
                 .accessibilityIdentifier("activity-reset")
+        case let .hint(level, text):
+            Label("ヒント \(level): \(text)", systemImage: "lightbulb")
+                .accessibilityIdentifier("activity-hint")
+        case let .rejected(causes, envOK, causeOK):
+            VStack(alignment: .leading, spacing: 4) {
+                Label(causes.joined(separator: " / "), systemImage: "paperplane")
+                HStack(spacing: 12) {
+                    JudgeMark(symbol: "server.rack", name: "環境の復旧", ok: envOK)
+                    JudgeMark(symbol: "scope", name: "根本原因", ok: causeOK)
+                }
+            }
+            .accessibilityIdentifier("activity-rejected")
         }
     }
 }
