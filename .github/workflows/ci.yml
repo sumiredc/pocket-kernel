@@ -213,8 +213,9 @@ jobs:
         run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
       - name: Build app (Release)
         run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Release -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
-      # ユニットテスト（偽物の Core）と UI テスト（本物の Core と VM）。端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ
-      - name: Test (unit and UI)
+      # 端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ
+      - name: Pick simulator
+        id: sim
         run: |
           # 選んだ Xcode の SDK と同じ版のランタイムから選ぶ。ほかの版（ベータなど）を選ぶと実行先が見つからない
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
@@ -222,9 +223,37 @@ jobs:
           udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$runtime" '[.devices[$rt][]? | select(.name | startswith("iPhone"))][0].udid')
           test -n "$udid" && [ "$udid" != null ] || { echo "::error::iOS $sdk の iPhone のシミュレータが無い"; exit 1; }
           echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
-          # ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがある。失敗したテストは 1 回だけやり直す。
-          # 最初の失敗もログに残るので、不安定なテストは隠れない
-          xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation -retry-tests-on-failure -test-iterations 2 CODE_SIGNING_ALLOWED=NO
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      # ユニットテストは偽物の Core を使い結果が決まっているので、やり直さない（やり直すと本当の壊れを隠す）
+      - name: Unit tests
+        run: xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelKitTests
+      # UI テストは本物の Core と VM で動く。ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがあるので、
+      # 失敗したテストは 1 回だけやり直す。UI テストは失敗するとテストのプロセスが起動し直すので、やり直しも新しいプロセスで動かす
+      # （-test-repetition-relaunch-enabled が無いと、起動し直した時点でやり直しが消える）。
+      # やり直したテストは warning に名前を出し、結果のバンドルを成果物に残す。不安定なテストを隠さないため
+      - name: UI tests
+        id: ui
+        run: |
+          rb=build/ui-tests.xcresult
+          set +e
+          xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelUITests -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES -resultBundlePath "$rb"
+          status=$?
+          set -e
+          if [ -d "$rb" ]; then
+            # やり直したテストは、Repetition（First Run・Retry 1）を子に持つ
+            retried=$(xcrun xcresulttool get test-results tests --path "$rb" | jq -r '.. | objects | select(.nodeType == "Test Case" and any(.children[]?; .nodeType == "Repetition")) | "\(.nodeIdentifier) \(.result)"')
+            if [ -n "$retried" ]; then
+              echo "retried=true" >> "$GITHUB_OUTPUT"
+              while read -r line; do echo "::warning::UI テストをやり直した: $line"; done <<< "$retried"
+            fi
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && (steps.ui.outcome == 'failure' || steps.ui.outputs.retried == 'true')
+        with:
+          name: ui-tests-xcresult
+          path: build/ui-tests.xcresult
+          retention-days: 7
       # 計測の画面は Debug ビルドにだけ入れる。Swift の型の名前はリフレクションのメタデータに残るので、Release の実行ファイルにあれば入っている
       - name: Release has no measurement code
         run: |
