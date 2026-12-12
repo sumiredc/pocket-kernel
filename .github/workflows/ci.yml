@@ -73,7 +73,9 @@ jobs:
       - id: cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/base.img
+          path: |
+            build/base.img
+            build/apk-installed
           key: base-img-${{ hashFiles('image/Dockerfile', 'scripts/build-image.sh', 'core/cmd/imagebuild/**', 'core/go.mod', 'core/go.sum') }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -86,6 +88,22 @@ jobs:
       - name: Check base.img
         working-directory: core
         run: go run ./cmd/imagebuild -verify ../build/base.img
+      # ライセンスの一覧は、キャッシュから取り出したときも毎回作る。manifest や依存の変化をすぐ反映するため（docs/design.md 10 章）
+      - name: Build licenses.json
+        run: scripts/build-licenses.sh
+      # Alpine の件数を、生成とは別の数え方（apk-installed の P: の行）と突き合わせる
+      - name: Check licenses.json
+        run: |
+          want=$(grep -c '^P:' build/apk-installed)
+          got=$(jq '[.items[] | select(.category == "alpine")] | length' build/licenses.json)
+          echo "alpine: licenses.json $got / apk-installed $want"
+          test "$got" -eq "$want"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: licenses-json
+          path: build/licenses.json
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: base-img

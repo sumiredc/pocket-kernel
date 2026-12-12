@@ -1,0 +1,31 @@
+C:Q1abc=
+P:musl
+V:1.2.5-r10
+A:aarch64
+L:MIT
+o:musl
+c:aaaa
+
+P:util-linux-misc
+V:2.41.6-r1
+L:GPL-3.0-or-later AND ( GPL-2.0-or-later OR MIT )
+o:util-linux
+c:bbbb
+
+P:libmd
+V:1.1.0-r0
+L:BSD-3-Clause AND ISC AND Public Domain
+o:libmd
+c:cccc
+
+P:lsof
+V:4.99.4-r1
+L:custom
+o:lsof
+c:dddd
+
+P:blkid
+V:2.41.6-r1
+L:LGPL-1.0-only
+o:util-linux
+c:eeee

@@ -1,5 +1,5 @@
 #!/bin/sh
-# 同梱イメージ base.img を作る（docs/design.md 8 章）。
+# 同梱イメージ base.img と、その中のパッケージの記録 apk-installed を作る（docs/design.md 8 章）。
 # 使い方: scripts/build-image.sh [出力先]   出力先の既定は build/base.img
 set -eu
 
@@ -13,3 +13,5 @@ trap 'rm -rf "$work"' EXIT
 docker build --platform linux/arm64 -t "$tag" "$root/image"
 docker save "$tag" -o "$work/base.tar"
 (cd "$root/core" && go run ./cmd/imagebuild -tar "$work/base.tar" -out "$out")
+# ライセンスの一覧（licenses.json）を作るために、イメージに入ったパッケージの記録を書き出す（docs/design.md 10 章）
+docker run --rm --platform linux/arm64 "$tag" cat /lib/apk/db/installed > "$(dirname "$out")/apk-installed"

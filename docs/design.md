@@ -372,8 +372,10 @@ Swift が、解決済みのチケット、対応中のチケット、中断し�
 flowchart LR
   D["image/Dockerfile"] -->|"docker build --platform linux/arm64"| I["Docker イメージ"]
   I -->|"docker save"| T["base.tar"]
-  T -->|"core/cmd/imagebuild<br/>（oci.Load → WriteTo）"| B["base.img<br/>licenses.json の一部"]
+  T -->|"core/cmd/imagebuild<br/>（oci.Load → WriteTo）"| B["base.img"]
+  I -->|"docker run … cat /lib/apk/db/installed"| K["apk-installed"]
   B --> A["アプリのリソース"]
+  K -->|"core/cmd/licenses（10 章）"| L["licenses.json"]
 ```
 
 ```sh
@@ -382,7 +384,8 @@ scripts/build-image.sh
 
 - **イメージは、書いたときと同じ版の go-linux でしか読めない。** 違う版で作ったものは `oci.Read` がエラーを返すので、コアは `NewCore` でそのエラーをそのまま返す。CI でも、ビルドした `base.img` を `oci.Read` で読めることを確かめる
 - `base.img` は 93MB あり、リポジトリには入れない。出力先の既定は `build/base.img`（`.gitignore` 済み）
-- CI では、イメージのジョブが `base.img` を作り、成果物（artifact）として Go のジョブに渡す。作るのに使うファイル（`image/Dockerfile`・`scripts/build-image.sh`・`core/cmd/imagebuild/`・`core/go.mod`・`core/go.sum`）の中身をキーにキャッシュし、変わらなければビルドを飛ばす。go-linux の版は `go.mod` と `go.sum` に含まれる
+- `scripts/build-image.sh` は、イメージに入ったパッケージの記録 `/lib/apk/db/installed` も `build/apk-installed` に書き出す。`base.img` から中のファイルを読む API は go-linux に無いので、同じタグの Docker イメージから取り出す
+- CI では、イメージのジョブが `base.img` と `apk-installed` を作り（キャッシュも 2 つ一緒）、`base.img` を成果物（artifact）として Go のジョブに渡す。作るのに使うファイル（`image/Dockerfile`・`scripts/build-image.sh`・`core/cmd/imagebuild/`・`core/go.mod`・`core/go.sum`）の中身をキーにキャッシュし、変わらなければビルドを飛ばす。go-linux の版は `go.mod` と `go.sum` に含まれる
 - ベースの `alpine:3.22` のタグが指す中身が変わっても、キャッシュのキーは変わらない。キャッシュが残る間は、前に作ったイメージを使い続ける
 - 収録するパッケージは PRD 9 章が正。Dockerfile はそれに合わせる
 
@@ -420,21 +423,41 @@ scripts/build-image.sh
 
 ## 10. ライセンスの表示とソースの提供
 
-アプリの「ライセンス」画面で、同梱するソフトウェアの一覧とライセンス文、対応するソースの入手先を見せる。一覧はビルド時に作る `licenses.json` から出す。
+アプリの「ライセンス」画面で、同梱するソフトウェアの一覧とライセンス文、対応するソースの入手先を見せる。一覧は、ビルドのたびに `core/cmd/licenses` が作る `licenses.json` から出す。
 
-| 対象 | ライセンス | 一覧の作り方 | ソースの入手先 |
+```mermaid
+flowchart LR
+  M["licenses/manifest.yaml<br/>人の判断"] --> C["core/cmd/licenses"]
+  G["go list -deps ./mobile<br/>（GOOS=ios）"] --> C
+  A["build/apk-installed"] --> C
+  T["licenses/spdx・texts・swift"] --> C
+  R["app/Package.resolved"] --> C
+  C --> J["build/licenses.json"]
+```
+
+図から読み取ること: 機械で読めない判断（ライセンスの識別子、go-linux の同梱物、Swift のパッケージがリンクされるか）は `licenses/manifest.yaml` が正で、生成はそれと実際の依存を突き合わせる。
+
+| 分類 | 対象 | 一覧の作り方 | ソースの入手先 |
 |---|---|---|---|
-| このアプリ | GPL-2.0-only | 固定 | このリポジトリの、そのバージョンのタグ |
-| `goccy/go-yaml` | MIT | モジュールの `LICENSE` | go-yaml のリポジトリ |
-| `golang.org/x/mobile` の `bind`（`gomobile bind` が生成物に入れる） | BSD-3-Clause | モジュールの `LICENSE` | x/mobile のリポジトリ |
-| go-linux | MIT | go-linux の `LICENSE` | go-linux のリポジトリ |
-| go-linux が同梱するもの: Linux カーネル（GPL-2.0）、BusyBox（GPL-2.0）、unkernel のプログラム（GPL-2.0-or-later）、musl（MIT）、Zig の libc（MIT） | それぞれ | go-linux の `THIRD-PARTY.md` と `licenses/` | GPL のものは、`THIRD-PARTY.md` が示す版のソースをこのリポジトリのリリースに添付する |
-| Go のランタイムと標準ライブラリ | BSD 系 | go-linux の `licenses/go` | Go のリポジトリ |
-| イメージの中の Alpine パッケージ | パッケージごと | `imagebuild` がイメージの `/lib/apk/db/installed` から名前・版・ライセンスを読む | GPL のものは、使った版のソースパッケージをこのリポジトリのリリースに添付する |
-| SwiftTerm など Swift の依存 | それぞれ | Swift Package の一覧から | それぞれのリポジトリ |
+| `app` | このアプリ（GPL-2.0-only） | 対応表とリポジトリの `LICENSE` | このリポジトリのリリース |
+| `go-linux` | go-linux が同梱するもの（`goccy/linuxwasm2go` の中身）: Linux カーネル、BusyBox、unkernel のプログラム、musl、Zig の libc | 対応表に go-linux の `THIRD-PARTY.md` から書き写し、文は go-linux の `licenses/` から読む | このリポジトリのリリース |
+| `go` | アプリにリンクされる Go のモジュール（主モジュールと linuxwasm2go を除く） | `GOOS=ios GOARCH=arm64 CGO_ENABLED=1 go list -deps ./mobile`。識別子は対応表、文は各モジュールの `LICENSE` | 上流のリポジトリ |
+| `gomobile` | `gomobile bind` が入れる `golang.org/x/mobile` の `bind` | 対応表と x/mobile の `LICENSE` | 上流のリポジトリ |
+| `go-runtime` | Go のランタイムと標準ライブラリ | `$(go env GOROOT)/LICENSE` | 上流 |
+| `swift` | アプリにリンクされる Swift のパッケージ | `Package.resolved` の各パッケージを、対応表で「リンクする」か「リンクしない（理由）」に分ける。リンクするものの文は `licenses/swift/` に置く | 上流のリポジトリ |
+| `alpine` | イメージの Alpine のパッケージ | `build/apk-installed`。`L:` を SPDX の式として読み、文は `licenses/spdx/`（SPDX の license-list-data の固定した版。`scripts/update-spdx-texts.sh` で取る）と `licenses/texts/`（SPDX でない値。対応表の別名で `LicenseRef-*` に置き換える） | このリポジトリのリリース |
 
-- **GPL のソースは、上流へのリンクだけで済ませず、リリースに添付する。** 上流の配布物は後で消えることがあり、配布した版のソースを渡せなくなるため。これで足りるかは、公開前の専門家への確認（PRD Q-17）に含める
+- **生成は、対応表と実際の依存が合わないときに止まる。** リンクされるのに対応表に無い、対応表にあるのにリンクされない・`Package.resolved` に無い、go-linux・linuxwasm2go・リンクする Swift のパッケージの版が対応表と違う、ライセンスの文が無い、のどれでも止まる。依存が変わったときに、人の判断を必ず通すため
+- **リンクされる依存（`go`・`gomobile`・`go-runtime`・`swift`）のライセンスは、対応表の `compatible` に無ければ止まる。** 1 章の「GPLv2 と両立するものに限る」を CI で守る。Alpine のパッケージは VM の中で別のプログラムとして動き、アプリにリンクされないので対象外
+- **ライセンス文は識別子ごとに 1 つだけ持つ。** 127 パッケージの多くが同じ GPL の全文を持つため
+- **`app`・`go-linux`・`alpine` のソースは、上流へのリンクで済ませず、このリポジトリのリリースに添付する。** 上流の配布物は後で消えることがあり、配布した版のソースを渡せなくなるため。GPL・LGPL・MPL のものに限らずまとめて添付し、式ごとの判定をしない。これで足りるかは、公開前の専門家への確認（PRD Q-17）に含める
+- Swift のランタイムは iOS に入っていてアプリに同梱しないので、一覧に入れない
 - チケットのデータは一覧に入れない。アプリのコードとは別のライセンスにする方針のため（2.5）
+- CI では、イメージのジョブが毎回 `licenses.json` を作り、Alpine の件数を `apk-installed` の `P:` の行数と突き合わせ、成果物にする
+
+```sh
+scripts/build-image.sh && scripts/build-licenses.sh
+```
 
 ---
 
