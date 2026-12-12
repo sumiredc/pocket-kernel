@@ -41,6 +41,9 @@ func guestMemory() (uint64, error) {
 	return mb << 20, nil
 }
 
+// ResetMark は Review のコマンドの履歴に入る、リセットした位置の印。Swift は結果の画面で区切りの表示に置き換える。
+const ResetMark = session.ResetMark
+
 // Core はアプリに 1 つだけ作る。VM は同時に 1 台しか動かさない。
 type Core struct {
 	image   *session.Image
