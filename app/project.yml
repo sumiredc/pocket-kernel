@@ -1,5 +1,6 @@
 # Xcode プロジェクトの正。scripts/gen-xcodeproj.sh で PocketKernel.xcodeproj を作る（.xcodeproj はリポジトリに入れない）。
 # 前提: scripts/build-image.sh で build/base.img、scripts/build-xcframework.sh で build/Core.xcframework を作っておく。
+# Release では scripts/build-licenses.sh で build/licenses.json も作っておく（Debug では無くてもよい）。
 name: PocketKernel
 options:
   bundleIdPrefix: dev.pocketkernel
@@ -72,9 +73,26 @@ targets:
           mkdir -p "$dst"
           cp -R "$SRCROOT/../tickets-sample/." "$dst/"
         basedOnDependencyAnalysis: false
+      # ライセンスの一覧（scripts/build-licenses.sh が作る）。Release では無ければ止め、一覧の無いアプリを配らない。
+      # Debug では無くても通し、画面に作り方を出す（docs/design.md 10 章）
+      - name: Copy licenses
+        script: |
+          src="$SRCROOT/../build/licenses.json"
+          dst="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/licenses.json"
+          rm -f "$dst"
+          if [ -f "$src" ]; then
+            cp "$src" "$dst"
+          elif [ "$CONFIGURATION" = Release ]; then
+            echo "error: build/licenses.json が無い。scripts/build-image.sh と scripts/build-licenses.sh で作る"
+            exit 1
+          fi
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.app
+        # ライセンスの画面は、この 2 つからソースのリリースのタグ v<版>-<ビルド番号> を組み立てる
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel

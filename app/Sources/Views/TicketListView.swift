@@ -50,6 +50,10 @@ struct TicketListView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 filterMenu
                 sortMenu
+                NavigationLink { LicenseListView() } label: {
+                    Label("ライセンス", systemImage: "doc.text")
+                }
+                .accessibilityIdentifier("licenses")
             }
         }
         .disabled(model.isBusy)

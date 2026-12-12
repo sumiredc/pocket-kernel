@@ -453,7 +453,10 @@ flowchart LR
 - **`app`・`go-linux`・`alpine` のソースは、上流へのリンクで済ませず、このリポジトリのリリースに添付する。** 上流の配布物は後で消えることがあり、配布した版のソースを渡せなくなるため。GPL・LGPL・MPL のものに限らずまとめて添付し、式ごとの判定をしない。これで足りるかは、公開前の専門家への確認（PRD Q-17）に含める
 - Swift のランタイムは iOS に入っていてアプリに同梱しないので、一覧に入れない
 - チケットのデータは一覧に入れない。アプリのコードとは別のライセンスにする方針のため（2.5）
-- CI では、イメージのジョブが毎回 `licenses.json` を作り、Alpine の件数を `apk-installed` の `P:` の行数と突き合わせ、成果物にする
+- CI では、イメージのジョブが毎回 `licenses.json` を作り、Alpine の件数を `apk-installed` の `P:` の行数と突き合わせ、成果物にする。iOS のジョブはそれを受け取ってからビルドとテストをする
+- **アプリへの同梱:** `project.yml` の `postCompileScripts` で `build/licenses.json` を同梱リソースにコピーする。無いとき、Release の構成ではビルドを止め（一覧の無いアプリを配らない）、Debug では通して、画面に作り方を出す
+- **ライセンスの画面:** チケットの一覧のツールバーから開く。分類ごとの一覧 → 1 件でライセンス文とソースの入手先
+- **リリースの URL:** `https://github.com/sumiredc/pocket-kernel/releases/tag/v<CFBundleShortVersionString>-<CFBundleVersion>` を、アプリが自分の版から組み立てる。TestFlight では同じ版のままビルド番号だけを上げて配れるので、版だけのタグでは別のバイナリが同じタグを指してしまうため。版は `project.yml` の `MARKETING_VERSION` と `CURRENT_PROJECT_VERSION`
 
 ```sh
 scripts/build-image.sh && scripts/build-licenses.sh
