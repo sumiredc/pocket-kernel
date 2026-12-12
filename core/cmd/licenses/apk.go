@@ -72,10 +72,19 @@ func normalizeExpr(value string, aliases map[string]string) (string, []string, e
 		keys = append(keys, k)
 	}
 	// 長い別名から置き換え、短い別名が長い別名の一部に当たらないようにする
-	slices.SortFunc(keys, func(a, b string) int { return len(b) - len(a) })
+	slices.SortFunc(keys, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
 	s := " " + strings.NewReplacer("(", " ( ", ")", " ) ").Replace(value) + " "
-	for _, k := range keys {
-		s = strings.ReplaceAll(s, " "+k+" ", " "+aliases[k]+" ")
+	// 置き換えた先がほかの別名に当たって、もう一度置き換わらないよう、いったん印に替えてから戻す
+	for i, k := range keys {
+		s = strings.ReplaceAll(s, " "+k+" ", fmt.Sprintf(" \x00%d\x00 ", i))
+	}
+	for i, k := range keys {
+		s = strings.ReplaceAll(s, fmt.Sprintf("\x00%d\x00", i), aliases[k])
 	}
 	var out []string
 	var ids []string

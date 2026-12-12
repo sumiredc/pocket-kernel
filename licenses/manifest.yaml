@@ -78,12 +78,14 @@ swift:
 alpine_aliases:
   Public Domain: LicenseRef-Public-Domain
   Public-Domain: LicenseRef-Public-Domain
-  LGPL-1.0-only: LicenseRef-LGPL-unversioned
 
 # 特定のパッケージにだけ使う別名
 alpine_package_aliases:
   lsof:
     custom: LicenseRef-lsof
+  # SPDX に LGPL-1.0 は無い。上流の blkid.c は版を書かずに LGPL としている
+  blkid:
+    LGPL-1.0-only: LicenseRef-LGPL-unversioned
 
 license_refs:
   LicenseRef-Public-Domain:

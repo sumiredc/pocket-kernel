@@ -143,7 +143,8 @@ func build(in input) (*Output, error) {
 		}
 	}
 	for _, it := range m.GoLinux.Items {
-		id := "go-linux:" + it.Name
+		// 同じ文（unkernel の LICENSE など）を複数の項目が指すので、文はパスごとに 1 つ持つ
+		id := "go-linux:" + it.Text
 		if err := readText(id, filepath.Join(in.Dirs[goLinux], it.Text)); err != nil {
 			return nil, err
 		}

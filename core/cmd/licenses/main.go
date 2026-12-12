@@ -76,8 +76,11 @@ func run(root, apkPath, outPath string) error {
 		}
 	}
 	v, err := goCmd(core, nil, "env", "GOVERSION", "GOROOT")
-	if err != nil || len(v) != 2 {
-		return fmt.Errorf("go env: %v", err)
+	if err != nil {
+		return err
+	}
+	if len(v) != 2 {
+		return fmt.Errorf("go env GOVERSION GOROOT の出力が 2 行でない: %q", v)
 	}
 	in.GoVersion, in.GoLicenseFile = v[0], filepath.Join(v[1], "LICENSE")
 

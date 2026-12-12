@@ -50,13 +50,16 @@ func fixture(t *testing.T) input {
 	m.Gomobile = goModuleRef{Module: "golang.org/x/mobile", License: "BSD-3-Clause", URL: "https://github.com/golang/mobile"}
 	m.GoRuntime.License, m.GoRuntime.URL = "BSD-3-Clause", "https://go.dev/"
 	m.GoLinux.GoLinuxVersion, m.GoLinux.LinuxWasm2GoVersion = "v0.1.1", "v0.1.0"
-	m.GoLinux.Items = []bundledItem{{Name: "Linux", Version: "7.3.8", License: "GPL-2.0-only", Text: "licenses/unkernel/LICENSE"}}
+	m.GoLinux.Items = []bundledItem{
+		{Name: "Linux", Version: "7.3.8", License: "GPL-2.0-only", Text: "licenses/unkernel/LICENSE"},
+		{Name: "BusyBox", Version: "1.37.0", License: "GPL-2.0-only", Text: "licenses/unkernel/LICENSE"},
+	}
 	m.Swift = map[string]swiftPackage{
 		"swiftterm": {Linked: true, Version: "1.99.6", License: "MIT", Text: "licenses/swift/term.LICENSE"},
 		"swift-png": {Linked: false, Reason: "iOS では使わない"},
 	}
-	m.Aliases = map[string]string{"Public Domain": "LicenseRef-PD", "LGPL-1.0-only": "LicenseRef-LGPL"}
-	m.PackageAliases = map[string]map[string]string{"lsof": {"custom": "LicenseRef-lsof"}}
+	m.Aliases = map[string]string{"Public Domain": "LicenseRef-PD"}
+	m.PackageAliases = map[string]map[string]string{"lsof": {"custom": "LicenseRef-lsof"}, "blkid": {"LGPL-1.0-only": "LicenseRef-LGPL"}}
 	m.LicenseRefs = map[string]struct {
 		Text   string `yaml:"text"`
 		Origin string `yaml:"origin"`
@@ -110,7 +113,11 @@ func TestBuild(t *testing.T) {
 			}
 		}
 	}
-	want := map[string]int{"app": 1, "go-linux": 1, "go": 2, "gomobile": 1, "go-runtime": 1, "swift": 1, "alpine": 5}
+	if n := len(out.Texts); n != 15 {
+		// app・go-linux（2 項目で 1 つ）・go 2・gomobile・go-runtime・swift・SPDX 5・LicenseRef 3
+		t.Errorf("文の種類 = %d、want 15（同じ文を二重に持っていないか）", n)
+	}
+	want := map[string]int{"app": 1, "go-linux": 2, "go": 2, "gomobile": 1, "go-runtime": 1, "swift": 1, "alpine": 5}
 	for c, n := range want {
 		if counts[c] != n {
 			t.Errorf("%s の件数 = %d、want %d", c, counts[c], n)
@@ -178,6 +185,15 @@ func TestBuildFails(t *testing.T) {
 			s.License = "Apache-2.0"
 			in.Manifest.Swift["swiftterm"] = s
 		}, "Apache-2.0 は、GPLv2 と両立するもの"},
+		"gomobile のライセンスが両立する一覧に無い": {func(in *input) {
+			in.Manifest.Gomobile.License = "Apache-2.0"
+		}, "Apache-2.0 は、GPLv2 と両立するもの"},
+		"Go のランタイムのライセンスが両立する一覧に無い": {func(in *input) {
+			in.Manifest.GoRuntime.License = "Apache-2.0"
+		}, "Apache-2.0 は、GPLv2 と両立するもの"},
+		"別名がほかのパッケージにかからない": {func(in *input) {
+			in.APK = append(in.APK, []byte("\nP:other\nV:1\nL:LGPL-1.0-only\n")...)
+		}, "LGPL-1.0-only の文"},
 		"SPDX の識別子の文が無い": {func(in *input) {
 			os.Remove(filepath.Join(in.Root, "licenses/spdx/ISC.txt"))
 		}, "ISC の文"},
@@ -205,7 +221,7 @@ func TestBuildFails(t *testing.T) {
 }
 
 func TestNormalizeExpr(t *testing.T) {
-	aliases := map[string]string{"Public Domain": "LicenseRef-PD", "Public-Domain": "LicenseRef-PD"}
+	aliases := map[string]string{"Public Domain": "LicenseRef-PD", "Public-Domain": "LicenseRef-PD", "LicenseRef-PD": "Z"}
 	ok := map[string]string{
 		"MIT":                         "MIT",
 		"MIT AND Public Domain":       "MIT AND LicenseRef-PD",
