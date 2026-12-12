@@ -1,5 +1,6 @@
 # Xcode プロジェクトの正。scripts/gen-xcodeproj.sh で PocketKernel.xcodeproj を作る（.xcodeproj はリポジトリに入れない）。
 # 前提: scripts/build-image.sh で build/base.img、scripts/build-xcframework.sh で build/Core.xcframework を作っておく。
+# Release では scripts/build-licenses.sh で build/licenses.json も作っておく（Debug では無くてもよい）。
 name: PocketKernel
 options:
   bundleIdPrefix: dev.pocketkernel
@@ -13,6 +14,10 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # ライセンスの画面は、この 2 つからソースのリリースのタグ v<版>-<ビルド番号> を組み立てる。
+    # 埋め込むフレームワークにも同じ版を付けるため、プロジェクト全体に置く
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -71,6 +76,21 @@ targets:
           rm -rf "$dst"
           mkdir -p "$dst"
           cp -R "$SRCROOT/../tickets-sample/." "$dst/"
+        basedOnDependencyAnalysis: false
+      # ライセンスの一覧（scripts/build-licenses.sh が作る）。Release では無ければ止め、一覧の無いアプリを配らない。
+      # Debug では無くても通し、画面に作り方を出す（docs/design.md 10 章）
+      - name: Copy licenses
+        script: |
+          src="$SRCROOT/../build/licenses.json"
+          dst="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/licenses.json"
+          rm -f "$dst"
+          mkdir -p "$(dirname "$dst")"
+          if [ -f "$src" ]; then
+            cp "$src" "$dst"
+          elif [ "$CONFIGURATION" = Release ]; then
+            echo "error: build/licenses.json が無い。scripts/build-image.sh と scripts/build-licenses.sh で作る"
+            exit 1
+          fi
         basedOnDependencyAnalysis: false
     settings:
       base:

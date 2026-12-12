@@ -1,0 +1,34 @@
+import XCTest
+
+/// ライセンスの画面（PRD 3 章「ライセンスの表示」）。CI では licenses.json を同梱してから走る。
+@MainActor
+final class LicenseUITests: XCTestCase {
+    var d: AppDriver!
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        d = AppDriver()
+        d.launch()
+    }
+
+    func testAppLicenseShowsTextAndReleaseSource() {
+        let app = d.app
+        app.buttons["licenses"].tap()
+        XCTAssertTrue(app.navigationBars["ライセンス"].waitForExistence(timeout: 10))
+        let row = app.buttons["license-app/pocket-kernel"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.navigationBars["pocket-kernel"].waitForExistence(timeout: 10))
+
+        let text = app.staticTexts.matching(identifier: "license-text").firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        XCTAssertTrue(text.label.contains("GNU GENERAL PUBLIC LICENSE"), "GPLv2 の文が出ない: \(text.label.prefix(80))")
+        XCTAssertTrue(text.label.contains("Version 2, June 1991"))
+
+        // ソースは、このアプリの版とビルド番号のリリース（project.yml の MARKETING_VERSION と CURRENT_PROJECT_VERSION）
+        // Link は OS の版によって button にも link にもなるので、種類を問わずに探す
+        let source = app.descendants(matching: .any)["license-source"].firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 10))
+        XCTAssertEqual(source.label, "https://github.com/sumiredc/pocket-kernel/releases/tag/v0.1.0-1")
+    }
+}
