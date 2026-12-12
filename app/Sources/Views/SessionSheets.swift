@@ -23,6 +23,7 @@ struct HintSheet: View {
                         Label("ヒント \(hints.count + 1) を見る", systemImage: "lightbulb")
                     }
                     .accessibilityIdentifier("open-hint")
+                    .disabled(model.isBusy)
                     ForEach(hints.count + 1 ..< total, id: \.self) { i in
                         HStack {
                             Text("\(i + 1)").bold().frame(width: 20)

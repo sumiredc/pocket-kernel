@@ -45,7 +45,7 @@ struct SessionScreen: View {
                 }
                 .named("初期状態に戻す")
                 .accessibilityIdentifier("reset")
-                .disabled(!(session.phase == .ready || session.phase == .stopped))
+                .disabled(model.isBusy || !(session.phase == .ready || session.phase == .stopped))
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -62,10 +62,10 @@ struct SessionScreen: View {
                 }
                 .named("メニュー")
                 .accessibilityIdentifier("menu")
-                .disabled(!(session.phase == .ready || session.phase == .stopped))
+                .disabled(model.isBusy || !(session.phase == .ready || session.phase == .stopped))
             }
         }
-        .navigationBarBackButtonHidden(session.phase == .reporting)
+        .navigationBarBackButtonHidden(model.isBusy)
         .alert("seed \(String(session.seed)) で最初から？", isPresented: $confirmRestart) {
             Button("キャンセル", role: .cancel) {}
             Button("最初から") { Task { await model.restartSession() } }
@@ -76,7 +76,9 @@ struct SessionScreen: View {
             Button("キャンセル", role: .cancel) {}
             Button("ギブアップ", role: .destructive) { Task { await model.giveUp() } }
         } message: {
-            Text("正解を表示します。解決済みにはなりません")
+            Text(model.status(of: session.ticket.id) == .resolved
+                 ? "正解を表示します。解決済みのまま変わりません"
+                 : "正解を表示します。解決済みにはなりません")
         }
         .sheet(isPresented: $showHints) {
             HintSheet(model: model, session: session)
@@ -127,6 +129,7 @@ struct SessionScreen: View {
             }
             .buttonStyle(.bordered)
             .named("ヒント \(opened)/\(total)")
+            .disabled(model.isBusy)
             .accessibilityIdentifier("hints")
             Button { showReport = true } label: {
                 Label("解決を報告", systemImage: "checkmark")

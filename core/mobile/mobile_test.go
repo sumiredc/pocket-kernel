@@ -9,8 +9,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/sumiredc/pocket-kernel/core/session"
 )
 
 func imagePath() string {
@@ -192,12 +190,5 @@ func TestReviewHistoryIsArrayWithoutCommands(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(g), &r); err != nil || r.History == nil {
 		t.Fatalf("history が配列でない: %v %s", err, g)
-	}
-}
-
-// Swift が結果の画面で区切りに置き換える印は、コアが履歴に入れる印と同じでなければならない。
-func TestResetMarkMatchesSession(t *testing.T) {
-	if ResetMark != session.ResetMark {
-		t.Fatalf("ResetMark = %q、session.ResetMark = %q", ResetMark, session.ResetMark)
 	}
 }

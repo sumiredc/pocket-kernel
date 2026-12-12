@@ -94,6 +94,8 @@ public enum SelectOutcome: Equatable, Sendable {
 public enum Notice: Equatable, Sendable {
     case startFailed(String)
     case resetDone
+    /// 解決・ギブアップは記録したが、結果を受け取れなかった
+    case resultUnavailable(resolved: Bool)
 }
 
 /// 画面の状態と、コアの呼び出しの順序を持つ。
@@ -257,6 +259,8 @@ public final class AppModel {
             session = s
             store.started(ticket: ticket.id, seed: seed)
             saved = store.state
+            // 前の結果が残っていると、対応画面のページに結果の画面が出てしまう
+            result = nil
             isSessionPresented = true
             return .started
         } catch {
@@ -321,8 +325,11 @@ public final class AppModel {
     // MARK: - ヒント（PRD UC-3）
 
     public func openHint() async {
-        guard let core, !operating, let s = session, let view = s.view,
+        guard let core, !isBusy, let s = session, let view = s.view,
               s.phase == .ready || s.phase == .stopped, view.hints.count < view.hintTotal else { return }
+        // 開いている間は 2 回目を受け付けない（素早く 2 回押して 2 段階開かないように）
+        operating = true
+        defer { operating = false }
         do {
             let next = try await runner.run { try core.openHint() }
             guard session === s else { return }
@@ -351,9 +358,8 @@ public final class AppModel {
             guard session === s else { return .failed }
             switch r.outcome {
             case "resolved":
-                let review = try await runner.run { try core.review() }
-                guard session === s else { return .failed }
-                await finish(s, review: review)
+                // コアはもう終了している。Review を受け取れなくても解決は記録する（設計 7 章）
+                await finish(s, resolved: true) { try core.review() }
                 return .resolved
             case "rejected":
                 let env = r.envOK ?? false, cause = r.causeOK ?? false
@@ -379,31 +385,42 @@ public final class AppModel {
         guard let core, !isBusy, let s = session, s.phase == .ready || s.phase == .stopped else { return }
         operating = true
         defer { operating = false }
+        let review: Review
         do {
-            let review = try await runner.run { try core.giveUp() }
-            guard session === s else { return }
-            await finish(s, review: review)
+            review = try await runner.run { try core.giveUp() }
         } catch {
-            // 受け付けなかった。対応はそのまま続く
+            // コアがギブアップを終えた後に失敗した（デコードなど）なら、コアは終了している。Review が取れるかで見分ける
+            guard session === s, (try? await runner.run({ try core.review() })) != nil else {
+                return // 受け付けなかった。対応はそのまま続く
+            }
+            await finish(s, resolved: false) { try core.review() }
+            return
         }
+        guard session === s else { return }
+        await finish(s, resolved: false) { review }
     }
 
-    /// 解決・ギブアップの後: 保存し、結果の画面に進み、すぐに Discard して空きに戻す。
-    /// 結果の画面に要る値はすべてここで持つので、結果の画面をどう離れても Discard を呼び忘れない
-    private func finish(_ s: ActiveSession, review: Review) async {
-        let resolved = review.outcome == "resolved"
+    /// 解決・ギブアップの後: 先に保存し、結果を受け取って結果の画面に進み、Discard して空きに戻す。
+    /// 結果の画面に要る値はすべてここで持つので、結果の画面をどう離れても Discard を呼び忘れない。
+    /// 結果を受け取れなかったら、一覧に戻って知らせる（記録はもう済んでいる）
+    private func finish(_ s: ActiveSession, resolved: Bool, review fetch: @escaping @Sendable () throws -> Review) async {
+        guard let core, session === s else { return }
         let wasResolved = saved.resolved.contains(s.ticket.id)
-        result = ResultState(
-            review: review, ticket: s.ticket, hintTotal: s.view?.hintTotal ?? 0,
-            wasResolvedBefore: wasResolved, resetMark: core?.resetMark ?? ""
-        )
         store.finished(ticket: s.ticket.id, resolved: resolved)
         saved = store.state
-        // 対応画面のページはそのまま残し、中身を結果の画面に差し替える（閉じるのは closeResult）
+        let review = try? await runner.run(fetch)
         session = nil
-        if let core {
-            try? await runner.run { try core.discard() }
+        if let review {
+            // 対応画面のページはそのまま残し、中身を結果の画面に差し替える（閉じるのは closeResult）
+            result = ResultState(
+                review: review, ticket: s.ticket, hintTotal: s.view?.hintTotal ?? 0,
+                wasResolvedBefore: wasResolved, resetMark: core.resetMark
+            )
+        } else {
+            isSessionPresented = false
+            notice = .resultUnavailable(resolved: resolved)
         }
+        try? await runner.run { try core.discard() }
     }
 
     // MARK: - 始め直す（PRD UC-7）

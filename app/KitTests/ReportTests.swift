@@ -106,6 +106,7 @@ final class ReportTests: XCTestCase {
         await drainMain()
         XCTAssertEqual(outcome, .failed)
         XCTAssertEqual(model.session?.activity, before)
+        XCTAssertEqual(model.session?.view?.reports, 0)
         XCTAssertEqual(model.session?.phase, .stopped)
         core.reportError = nil
         let again = await model.report(causeIDs: ["a"])
@@ -128,7 +129,64 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(model.status(of: a.id), .resolved)
     }
 
+    func testResolvedIsRecordedEvenIfReviewFails() async {
+        let model = await makeStartedModel()
+        core.nextReport = Fixtures.result("resolved")
+        core.reviewError = CoreError("decode")
+        let outcome = await model.report(causeIDs: ["a"])
+        XCTAssertEqual(outcome, .resolved)
+        XCTAssertEqual(readState(url)?.resolved, [a.id])
+        XCTAssertNil(readState(url)?.active)
+        XCTAssertEqual(core.calls.last, "discard")
+        XCTAssertNil(model.session)
+        XCTAssertNil(model.result)
+        XCTAssertFalse(model.isSessionPresented)
+        XCTAssertEqual(model.notice, .resultUnavailable(resolved: true))
+    }
+
+    // UC-3: 開いている間の 2 回目は受け付けない
+    func testHintNotOpenedTwiceWhileOpening() async {
+        let model = await makeStartedModel()
+        core.duringOpenHint = { onMainDuringCoreCall { await model.openHint() } }
+        await model.openHint()
+        core.duringOpenHint = nil
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(core.calls.filter { $0 == "openHint" }.count, 1)
+        XCTAssertEqual(model.session?.view?.hints.count, 1)
+    }
+
     // UC-8
+    func testGiveUpFinishedButFailedInSwiftStillShowsResult() async {
+        let model = await makeStartedModel()
+        core.giveUpError = CoreError("decode")
+        core.giveUpFinishesBeforeError = true
+        await model.giveUp()
+        XCTAssertNil(model.session)
+        XCTAssertEqual(model.result?.resolved, false)
+        XCTAssertNil(readState(url)?.active)
+        XCTAssertEqual(core.calls.last, "discard")
+    }
+
+    func testGiveUpRefusedKeepsSession() async {
+        let model = await makeStartedModel()
+        core.giveUpError = CoreError("refused")
+        await model.giveUp()
+        XCTAssertNotNil(model.session)
+        XCTAssertNil(model.result)
+        XCTAssertEqual(readState(url)?.active?.ticket, a.id)
+        XCTAssertFalse(core.calls.contains("discard"))
+    }
+
+    func testStartingAgainClearsOldResult() async {
+        let model = await makeStartedModel()
+        await model.giveUp()
+        XCTAssertNotNil(model.result)
+        // 結果の画面を経ずに一覧から始めても、前の結果が対応画面のページに出ない
+        await model.select(Fixtures.tickets[1])
+        XCTAssertNil(model.result)
+        XCTAssertNotNil(model.session)
+    }
+
     func testGiveUpKeepsResolvedState() async {
         let model = await makeStartedModel()
         await model.giveUp()
@@ -171,7 +229,8 @@ final class ReportTests: XCTestCase {
         nextSeed = 999
         let outcome = await model.restartFromResult()
         XCTAssertEqual(outcome, .started)
-        XCTAssertEqual(Array(core.calls.suffix(2)), ["discard", "start INC-2041 100"], "結果の画面に入った時点で Discard 済み")
+        XCTAssertEqual(Array(core.calls.suffix(3)), ["giveUp", "discard", "start INC-2041 100"],
+                       "結果の画面に入った時点で Discard 済み。始め直しは Start だけ")
         XCTAssertNil(model.result)
         XCTAssertEqual(model.session?.view?.hints.count, 0)
         XCTAssertEqual(model.session?.activity, [.filed(reporter: a.reporter, source: a.source, receivedMinutes: a.receivedMinutes), .started])

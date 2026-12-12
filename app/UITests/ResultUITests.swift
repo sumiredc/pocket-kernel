@@ -73,8 +73,11 @@ final class ResultUITests: XCTestCase {
         giveUp()
         XCTAssertTrue(d.app.descendants(matching: .any)["result-giveup"].waitForExistence(timeout: 30))
         XCTAssertGreaterThan(correctIDs().count, 0)
-        XCTAssertTrue(d.app.staticTexts["解説"].exists)
-        XCTAssertTrue(d.app.staticTexts["模範的な手順"].exists)
+        for id in ["explanation", "steps"] {
+            let text = d.app.staticTexts[id]
+            XCTAssertTrue(scrollTo(text), "\(id) が出ない")
+            XCTAssertFalse(text.label.isEmpty, "\(id) が空")
+        }
         XCTAssertTrue(scrollTo(d.app.staticTexts["echo pk-$((40+2))"]), "入力したコマンドが出る")
         d.app.buttons["result-close"].tap()
         XCTAssertTrue(d.app.navigationBars["チケット"].waitForExistence(timeout: 10))

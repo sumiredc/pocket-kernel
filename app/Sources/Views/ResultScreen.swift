@@ -33,10 +33,10 @@ struct ResultScreen: View {
                     }
                 }
                 Section("解説") {
-                    Text(result.review.explanation)
+                    Text(result.review.explanation).accessibilityIdentifier("explanation")
                 }
                 Section("模範的な手順") {
-                    Text(result.review.steps).font(.callout.monospaced())
+                    Text(result.review.steps).font(.callout.monospaced()).accessibilityIdentifier("steps")
                 }
                 Section("入力したコマンド") {
                     if result.historyLines.isEmpty {
@@ -70,6 +70,7 @@ struct ResultScreen: View {
                 .buttonStyle(.borderedProminent)
                 .padding()
                 .accessibilityIdentifier("result-restart")
+                .disabled(model.isBusy)
             }
             .navigationBarBackButtonHidden()
     }

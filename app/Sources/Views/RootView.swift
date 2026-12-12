@@ -63,7 +63,21 @@ struct RootView: View {
         } message: {
             if case .startFailed(let message) = model.notice { Text(message) }
         }
+        .alert("結果を表示できませんでした", isPresented: resultUnavailableShown) {
+            Button("OK") { model.notice = nil }
+        } message: {
+            if case .resultUnavailable(let resolved) = model.notice {
+                Text(resolved ? "解決済みとして記録しました" : "ギブアップとして記録しました")
+            }
+        }
         .task { await loadCore() }
+    }
+
+    private var resultUnavailableShown: Binding<Bool> {
+        Binding(get: {
+            if case .resultUnavailable = model.notice { return true }
+            return false
+        }, set: { if !$0 { model.notice = nil } })
     }
 
     private let startFailedTitle = "起動できませんでした"

@@ -29,6 +29,7 @@ final class FakeCore: CoreService, @unchecked Sendable {
             currentSeed = seed
             hintsOpened = 0
             reports = 0
+            finished = nil
         }
         lock.withLock { _lastEvents = events }
         duringStart?(events)
@@ -43,6 +44,12 @@ final class FakeCore: CoreService, @unchecked Sendable {
     var reportError: Error?
     var duringReport: (() -> Void)?
     var giveUpError: Error?
+    /// giveUpError を返す前に、コアの側ではギブアップを終えている（Swift でのデコードの失敗にあたる）
+    var giveUpFinishesBeforeError = false
+    var reviewError: Error?
+    var duringOpenHint: (() -> Void)?
+    /// コアの状態が終了なら、その結果（"resolved" / "gave_up"）
+    var finished: String?
     var currentTicket = "INC-2041"
     var currentSeed: Int64 = 0
     var lastReportIDs: [String] = []
@@ -54,6 +61,7 @@ final class FakeCore: CoreService, @unchecked Sendable {
 
     func openHint() throws -> SessionView {
         record("openHint")
+        duringOpenHint?()
         guard hintsOpened < 3 else { throw CoreError("すべて開いた") }
         hintsOpened += 1
         return Fixtures.view(currentTicket, seed: currentSeed, hints: hintsOpened, reports: reports)
@@ -65,18 +73,25 @@ final class FakeCore: CoreService, @unchecked Sendable {
         duringReport?()
         if let reportError { throw reportError }
         if nextReport.outcome != "unverified" { reports += 1 }
+        if nextReport.outcome == "resolved" { finished = "resolved" }
         return nextReport
     }
 
     func giveUp() throws -> Review {
         record("giveUp")
-        if let giveUpError { throw giveUpError }
-        return Fixtures.review("giveup", seed: currentSeed, hints: hintsOpened, reports: reports)
+        if let giveUpError {
+            if giveUpFinishesBeforeError { finished = "gave_up" }
+            throw giveUpError
+        }
+        finished = "gave_up"
+        return Fixtures.review("gave_up", seed: currentSeed, hints: hintsOpened, reports: reports)
     }
 
     func review() throws -> Review {
         record("review")
-        return Fixtures.review("resolved", seed: currentSeed, hints: hintsOpened, reports: reports)
+        if let reviewError { throw reviewError }
+        guard let finished else { throw CoreError("終了していない") }
+        return Fixtures.review(finished, seed: currentSeed, hints: hintsOpened, reports: reports)
     }
 
     let resetMark = "# ---- リセット ----"
