@@ -76,7 +76,7 @@ struct SessionScreen: View {
             Button("キャンセル", role: .cancel) {}
             Button("ギブアップ", role: .destructive) { Task { await model.giveUp() } }
         } message: {
-            Text(model.status(of: session.ticket.id) == .resolved
+            Text(model.saved.resolved.contains(session.ticket.id)
                  ? "正解を表示します。解決済みのまま変わりません"
                  : "正解を表示します。解決済みにはなりません")
         }

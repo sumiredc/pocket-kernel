@@ -144,6 +144,17 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(model.notice, .resultUnavailable(resolved: true))
     }
 
+    func testResolvedInCoreButFailedInSwiftStillRecords() async {
+        let model = await makeStartedModel()
+        core.reportError = CoreError("decode")
+        core.reportResolvesBeforeError = true
+        let outcome = await model.report(causeIDs: ["a"])
+        XCTAssertEqual(outcome, .resolved)
+        XCTAssertEqual(readState(url)?.resolved, [a.id])
+        XCTAssertEqual(model.result?.resolved, true)
+        XCTAssertEqual(core.calls.last, "discard")
+    }
+
     // UC-3: 開いている間の 2 回目は受け付けない
     func testHintNotOpenedTwiceWhileOpening() async {
         let model = await makeStartedModel()

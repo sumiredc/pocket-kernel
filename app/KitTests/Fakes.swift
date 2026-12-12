@@ -42,6 +42,8 @@ final class FakeCore: CoreService, @unchecked Sendable {
     var reports = 0
     var nextReport: ReportResult = Fixtures.result("rejected", env: false, cause: true)
     var reportError: Error?
+    /// reportError を返す前に、コアの側では解決で終えている
+    var reportResolvesBeforeError = false
     var duringReport: (() -> Void)?
     var giveUpError: Error?
     /// giveUpError を返す前に、コアの側ではギブアップを終えている（Swift でのデコードの失敗にあたる）
@@ -71,7 +73,10 @@ final class FakeCore: CoreService, @unchecked Sendable {
         record("report \(causeIDs.joined(separator: ","))")
         lastReportIDs = causeIDs
         duringReport?()
-        if let reportError { throw reportError }
+        if let reportError {
+            if reportResolvesBeforeError { finished = "resolved" }
+            throw reportError
+        }
         if nextReport.outcome != "unverified" { reports += 1 }
         if nextReport.outcome == "resolved" { finished = "resolved" }
         return nextReport

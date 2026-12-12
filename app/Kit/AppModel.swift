@@ -372,6 +372,11 @@ public final class AppModel {
             if let fresh = try? await runner.run({ try core.session() }), session === s { s.view = fresh }
         } catch {
             guard session === s else { return .failed }
+            // コアが Report を終えた後に失敗した（デコードなど）なら、コアは終了している。Report で終了になるのは解決だけ（設計 4 章）
+            if let review = try? await runner.run({ try core.review() }), session === s {
+                await finish(s, resolved: true) { review }
+                return .resolved
+            }
             outcome = .failed
         }
         if s.phase == .reporting { s.phase = .ready }
