@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/goccy/go-linux v0.1.1
-	go.yaml.in/yaml/v3 v3.0.6
+	github.com/goccy/go-yaml v1.19.2
 )
 
 require (

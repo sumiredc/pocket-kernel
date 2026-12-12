@@ -3,7 +3,6 @@
 package ticket
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +13,8 @@ import (
 	"strconv"
 	"text/template"
 
-	"go.yaml.in/yaml/v3"
+	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
 )
 
 // Ticket は読み込んだチケット 1 件。正解・解説・模範手順・スクリプトを含むので、
@@ -69,24 +69,32 @@ type Param struct {
 // Params は定義順を保った Param の並び。乱数はこの順に引く（docs/design.md 2.2）。
 type Params []Param
 
-// UnmarshalYAML は params の対応表を、定義順を保って読む。
-func (p *Params) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind != yaml.MappingNode {
-		return fmt.Errorf("params は対応表で書く（%d 行目）", n.Line)
+// UnmarshalYAML は params の対応表を、定義順を保って読む。中の知らない項目も断る。
+func (p *Params) UnmarshalYAML(n ast.Node) error {
+	var entries []*ast.MappingValueNode
+	switch m := n.(type) {
+	case *ast.NullNode:
+		return nil
+	case *ast.MappingNode:
+		entries = m.Values
+	case *ast.MappingValueNode:
+		entries = []*ast.MappingValueNode{m}
+	default:
+		return fmt.Errorf("params は対応表で書く（%d 行目）", n.GetToken().Position.Line)
 	}
-	for i := 0; i < len(n.Content); i += 2 {
-		name, body := n.Content[i].Value, n.Content[i+1]
+	for _, e := range entries {
+		name := e.Key.GetToken().Value
 		var raw struct {
 			Choice []string `yaml:"choice"`
 			Int    []int    `yaml:"int"`
 		}
-		if err := body.Decode(&raw); err != nil {
-			return fmt.Errorf("params.%s: %w", name, err)
+		if err := yaml.NodeToValue(e.Value, &raw, yaml.DisallowUnknownField()); err != nil {
+			return fmt.Errorf("params.%s（%d 行目）: %w", name, e.Key.GetToken().Position.Line, err)
 		}
 		param := Param{Name: name, Choice: raw.Choice}
 		if raw.Int != nil {
 			if len(raw.Int) != 2 {
-				return fmt.Errorf("params.%s: int は [最小, 最大] で書く", name)
+				return fmt.Errorf("params.%s（%d 行目）: int は [最小, 最大] で書く", name, e.Key.GetToken().Position.Line)
 			}
 			param.Int = &[2]int{raw.Int[0], raw.Int[1]}
 		}
@@ -116,9 +124,7 @@ func Load(dir string) (*Ticket, error) {
 		return nil, err
 	}
 	var t Ticket
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&t); err != nil {
+	if err := yaml.UnmarshalWithOptions(data, &t, yaml.DisallowUnknownField()); err != nil {
 		return nil, fmt.Errorf("%s/ticket.yaml: %w", dir, err)
 	}
 	t.Dir = dir

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/goccy/go-yaml"
 )
 
 const sample = "../session/testdata/tickets/TST-1"
@@ -95,14 +97,15 @@ func TestValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string][2]string{
-		"未定義の params を参照":       {`symptom: "{{.word}} を確かめる"`, `symptom: "{{.nothing}}"`},
-		"correct が causes に無い":  {"correct: [a]", "correct: [z]"},
-		"correct が空":            {"correct: [a]", "correct: []"},
-		"difficulty が範囲外":       {"difficulty: easy", "difficulty: extreme"},
-		"知らない項目":                {"genre: log", "genre: log\nunknown: 1"},
-		"ヒントが 4 段階":             {"hints: [ヒント 1, ヒント 2, ヒント 3]\n    explanation: 解説 one", "hints: [1, 2, 3, 4]\n    explanation: 解説 one"},
-		"id がディレクトリ名と違う":        {"id: TST-1", "id: TST-9"},
-		"params の choice と int": {`word: { choice: ["alpha", "beta"] }`, `word: { choice: ["a"], int: [1, 2] }`},
+		"未定義の params を参照":              {`symptom: "{{.word}} を確かめる"`, `symptom: "{{.nothing}}"`},
+		"correct が causes に無い":         {"correct: [a]", "correct: [z]"},
+		"correct が空":                   {"correct: [a]", "correct: []"},
+		"difficulty が範囲外":              {"difficulty: easy", "difficulty: extreme"},
+		"知らない項目":                       {"genre: log", "genre: log\nunknown: 1"},
+		"ヒントが 4 段階":                    {"hints: [ヒント 1, ヒント 2, ヒント 3]\n    explanation: 解説 one", "hints: [1, 2, 3, 4]\n    explanation: 解説 one"},
+		"id がディレクトリ名と違う":               {"id: TST-1", "id: TST-9"},
+		"params の choice と int":        {`word: { choice: ["alpha", "beta"] }`, `word: { choice: ["a"], int: [1, 2] }`},
+		"params の中の知らない項目":             {`word: { choice: ["alpha", "beta"] }`, `word: { choice: ["alpha"], extra: 1 }`},
 		"2 つ目の variant のテンプレートの参照先が無い": {"explanation: 解説 two", "explanation: \"{{.nothing}}\""},
 		"ヒントの段階数が variant で違う":         {"hints: [ヒント 1, ヒント 2, ヒント 3]\n    explanation: 解説 two", "hints: [ヒント 1, ヒント 2]\n    explanation: 解説 two"},
 	}
@@ -129,5 +132,41 @@ func TestValidate(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "ticket.yaml"), base, 0o644)
 	if _, err := Load(dir); err == nil {
 		t.Fatal("スクリプトの無いチケットを読めてしまった")
+	}
+}
+
+// decodeParams は params の部分だけを、Load と同じ設定で読む。
+func decodeParams(t *testing.T, src string) (Params, error) {
+	t.Helper()
+	var v struct {
+		Params Params `yaml:"params"`
+	}
+	err := yaml.UnmarshalWithOptions([]byte(src), &v, yaml.DisallowUnknownField())
+	return v.Params, err
+}
+
+// 乱数は params の定義順に引くので（docs/design.md 2.2）、名前の順に並べ替えてはならない
+func TestParamsKeepDefinitionOrder(t *testing.T) {
+	p, err := decodeParams(t, "params:\n  z: { int: [1, 3] }\n  a: { choice: [x, y] }\n  m: { choice: [k] }\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, x := range p {
+		names = append(names, x.Name)
+	}
+	if want := []string{"z", "a", "m"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("params の順 = %v、want %v", names, want)
+	}
+}
+
+func TestParamsErrorHasLine(t *testing.T) {
+	_, err := decodeParams(t, "# 1 行目\nparams:\n  a: { choice: [x] }\n  b: { int: [1] }\n")
+	if err == nil || !strings.Contains(err.Error(), "4 行目") {
+		t.Fatalf("エラーに 4 行目が出ない: %v", err)
+	}
+	_, err = decodeParams(t, "params:\n  - a\n")
+	if err == nil || !strings.Contains(err.Error(), "行目") {
+		t.Fatalf("対応表でない params のエラーに行番号が出ない: %v", err)
 	}
 }
