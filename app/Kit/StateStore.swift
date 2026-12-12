@@ -63,6 +63,13 @@ public final class StateStore {
         save()
     }
 
+    /// 解決した、またはギブアップした。解決済みは取り消されない（PRD 5.5）。
+    public func finished(ticket: String, resolved: Bool) {
+        state.active = nil
+        if resolved, !state.resolved.contains(ticket) { state.resolved.append(ticket) }
+        save()
+    }
+
     /// 中断の表示を閉じた。
     public func dismissedInterrupted() {
         guard state.interrupted != nil else { return }

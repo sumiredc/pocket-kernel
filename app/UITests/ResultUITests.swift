@@ -1,0 +1,158 @@
+import XCTest
+
+/// ヒント・解決の報告・ギブアップ・結果・始め直し（PRD UC-3・UC-5〜UC-8）。本物の Core で動かす。
+@MainActor
+final class ResultUITests: XCTestCase {
+    var d: AppDriver!
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        d = AppDriver()
+        d.launch()
+    }
+
+    // UC-3
+    func testOpeningHintCountsUpAndAddsActivity() {
+        d.start("INC-2041")
+        let hints = d.app.buttons["hints"]
+        XCTAssertTrue(hints.label.hasPrefix("ヒント 0/"))
+        hints.tap()
+        d.app.buttons["open-hint"].tap()
+        XCTAssertTrue(d.app.descendants(matching: .any)["hint-1"].waitForExistence(timeout: 10))
+        d.app.swipeDown(velocity: .fast)
+        XCTAssertTrue(hints.waitForExistence(timeout: 5))
+        XCTAssertTrue(hints.label.hasPrefix("ヒント 1/"), hints.label)
+        d.showTicket()
+        XCTAssertTrue(d.app.descendants(matching: .any)["activity-hint"].waitForExistence(timeout: 5))
+    }
+
+    // UC-5: 修復の前に報告すると差し戻し
+    func testReportBeforeFixIsRejectedAndStays() {
+        d.start("INC-2041")
+        d.app.buttons["report"].tap()
+        let submit = d.app.buttons["submit-report"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        XCTAssertFalse(submit.isEnabled, "1 つも選んでいなければ報告できない")
+        select(causes().firstMatch)
+        submit.tap()
+        XCTAssertTrue(d.app.descendants(matching: .any)["judge-rejected"].waitForExistence(timeout: 60))
+        XCTAssertEqual(d.app.descendants(matching: .any)["judge-環境の復旧"].firstMatch.value as? String, "ng")
+        d.app.buttons["調査に戻る"].tap()
+        XCTAssertTrue(d.app.navigationBars["INC-2041"].waitForExistence(timeout: 5))
+        d.showTicket()
+        XCTAssertTrue(d.app.descendants(matching: .any)["activity-rejected"].waitForExistence(timeout: 5))
+    }
+
+    // UC-7・UC-8: メニューの確認でキャンセルすると、何も変わらない
+    func testMenuCancelChangesNothing() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("echo mark-$((1+1))")
+        XCTAssertTrue(d.waitTerminal(contains: "mark-2"))
+        for item in ["menu-restart", "menu-giveup"] {
+            d.app.buttons["menu"].tap()
+            let button = d.app.buttons[item]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.tap()
+            let cancel = d.app.alerts.buttons["キャンセル"]
+            XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+            cancel.tap()
+        }
+        XCTAssertFalse(d.app.descendants(matching: .any)["result-giveup"].waitForExistence(timeout: 3))
+        XCTAssertTrue(d.app.navigationBars["INC-2041"].exists)
+        // 始め直すとターミナルは新しい環境の画面になる
+        XCTAssertTrue(d.waitTerminal(contains: "mark-2", timeout: 2), "キャンセルしたのに始め直した")
+    }
+
+    // UC-8 → UC-6
+    func testGiveUpShowsAnswer() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("echo pk-$((40+2))")
+        XCTAssertTrue(d.waitTerminal(contains: "pk-42"))
+        giveUp()
+        XCTAssertTrue(d.app.descendants(matching: .any)["result-giveup"].waitForExistence(timeout: 30))
+        XCTAssertGreaterThan(correctIDs().count, 0)
+        XCTAssertTrue(d.app.staticTexts["解説"].exists)
+        XCTAssertTrue(d.app.staticTexts["模範的な手順"].exists)
+        XCTAssertTrue(scrollTo(d.app.staticTexts["echo pk-$((40+2))"]), "入力したコマンドが出る")
+        d.app.buttons["result-close"].tap()
+        XCTAssertTrue(d.app.navigationBars["チケット"].waitForExistence(timeout: 10))
+        XCTAssertEqual(d.status("INC-2041"), "新規", "ギブアップでは解決済みにならない")
+    }
+
+    // UC-7 → UC-5 → UC-6、続けて UC-1 の事後条件
+    func testRestartFromResultFixAndResolve() {
+        d.start("INC-2113")
+        giveUp()
+        XCTAssertTrue(d.app.descendants(matching: .any)["result-giveup"].waitForExistence(timeout: 30))
+        let correct = correctIDs()
+        XCTAssertGreaterThan(correct.count, 0)
+
+        d.app.buttons["result-restart"].tap()
+        XCTAssertTrue(d.app.buttons["hints"].waitForExistence(timeout: 60))
+        XCTAssertTrue(d.app.navigationBars["INC-2113"].exists)
+        XCTAssertTrue(d.app.buttons["hints"].label.hasPrefix("ヒント 0/"), d.app.buttons["hints"].label)
+        d.showTerminal()
+        // tickets-sample/INC-2113/fix.sh と同じ修復
+        d.type(#"for fd in /proc/[0-9]*/fd/*; do case "$(readlink "$fd" 2>/dev/null)" in "/var/log/app/app.log (deleted)") : > "$fd" ;; esac; done; rm -rf /var/log/app/.cache; echo fixed-$((1+1))"#)
+        XCTAssertTrue(d.waitTerminal(contains: "fixed-2", timeout: 30))
+
+        d.app.buttons["report"].tap()
+        XCTAssertTrue(d.app.buttons["submit-report"].waitForExistence(timeout: 5))
+        for id in correct { select(d.app.buttons["cause-\(id)"]) }
+        d.app.buttons["submit-report"].tap()
+        XCTAssertTrue(d.app.descendants(matching: .any)["result-resolved"].waitForExistence(timeout: 60))
+        d.app.buttons["result-close"].tap()
+        XCTAssertTrue(d.app.navigationBars["チケット"].waitForExistence(timeout: 10))
+        d.app.buttons["解決済み 1"].tap()
+        XCTAssertEqual(d.status("INC-2113"), "解決済み")
+
+        d.app.terminate()
+        d.launch()
+        d.app.buttons["解決済み 1"].tap()
+        XCTAssertEqual(d.status("INC-2113"), "解決済み")
+    }
+
+    /// 結果の画面の List を下に送りながら探す
+    private func scrollTo(_ e: XCUIElement) -> Bool {
+        for _ in 0..<6 {
+            if e.exists && e.isHittable { return true }
+            d.app.swipeUp()
+        }
+        return e.exists
+    }
+
+    /// 報告の画面は、キーボードが閉じる途中に出ると最初の数回の tap を取りこぼすことがある。選ばれるまで押す
+    private func select(_ cause: XCUIElement) {
+        let selected = NSPredicate(format: "value == '選択'")
+        for _ in 0..<3 {
+            cause.tap()
+            if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: selected, object: cause)], timeout: 2) == .completed { return }
+        }
+        XCTFail("\(cause.identifier) が選ばれない")
+    }
+
+    private func causes() -> XCUIElementQuery {
+        d.app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'cause-'"))
+    }
+
+    private func correctIDs() -> [String] {
+        let query = d.app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'correct-'"))
+        XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 10))
+        return d.app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'correct-'"))
+            .allElementsBoundByIndex
+            .map { String($0.identifier.dropFirst("correct-".count)) }
+    }
+
+    private func giveUp() {
+        d.app.buttons["menu"].tap()
+        let item = d.app.buttons["menu-giveup"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "メニューが開かない")
+        item.tap()
+        let confirm = d.app.alerts.buttons["ギブアップ"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "確認が出ない")
+        confirm.tap()
+    }
+}

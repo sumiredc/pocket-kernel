@@ -24,13 +24,62 @@ final class FakeCore: CoreService, @unchecked Sendable {
 
     func start(ticketID: String, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
         record("start \(ticketID) \(seed)")
+        lock.withLock {
+            currentTicket = ticketID
+            currentSeed = seed
+            hintsOpened = 0
+            reports = 0
+        }
         lock.withLock { _lastEvents = events }
         duringStart?(events)
         if let startError { throw startError }
         return Fixtures.view(ticketID, seed: seed)
     }
 
-    func session() throws -> SessionView { throw CoreError("not used") }
+    /// 開いたヒントの数・報告回数（SessionView に出す）
+    var hintsOpened = 0
+    var reports = 0
+    var nextReport: ReportResult = Fixtures.result("rejected", env: false, cause: true)
+    var reportError: Error?
+    var duringReport: (() -> Void)?
+    var giveUpError: Error?
+    var currentTicket = "INC-2041"
+    var currentSeed: Int64 = 0
+    var lastReportIDs: [String] = []
+
+    func session() throws -> SessionView {
+        record("session")
+        return Fixtures.view(currentTicket, seed: currentSeed, hints: hintsOpened, reports: reports)
+    }
+
+    func openHint() throws -> SessionView {
+        record("openHint")
+        guard hintsOpened < 3 else { throw CoreError("すべて開いた") }
+        hintsOpened += 1
+        return Fixtures.view(currentTicket, seed: currentSeed, hints: hintsOpened, reports: reports)
+    }
+
+    func report(causeIDs: [String]) throws -> ReportResult {
+        record("report \(causeIDs.joined(separator: ","))")
+        lastReportIDs = causeIDs
+        duringReport?()
+        if let reportError { throw reportError }
+        if nextReport.outcome != "unverified" { reports += 1 }
+        return nextReport
+    }
+
+    func giveUp() throws -> Review {
+        record("giveUp")
+        if let giveUpError { throw giveUpError }
+        return Fixtures.review("giveup", seed: currentSeed, hints: hintsOpened, reports: reports)
+    }
+
+    func review() throws -> Review {
+        record("review")
+        return Fixtures.review("resolved", seed: currentSeed, hints: hintsOpened, reports: reports)
+    }
+
+    let resetMark = "# ---- リセット ----"
 
     func writeInput(_ data: Data) throws {
         lock.withLock { _writes.append(data) }
@@ -75,15 +124,33 @@ enum Fixtures {
               host: "log-01", receivedMinutes: 40, difficulty: .hard, genre: "storage", targetMinutes: [10, 20]),
     ]
 
-    static func view(_ id: String, seed: Int64) -> SessionView {
+    static func view(_ id: String, seed: Int64, hints: Int = 0, reports: Int = 0) -> SessionView {
         let t = tickets.first { $0.id == id }!
         let json = """
         {"state":"active","id":"\(t.id)","title":"\(t.title)","source":"\(t.source)","reporter":"\(t.reporter)",
          "host":"\(t.host)","received_minutes":\(t.receivedMinutes),"difficulty":"\(t.difficulty.rawValue)",
          "genre":"\(t.genre)","target_minutes":[\(t.targetMinutes[0]),\(t.targetMinutes[1])],"seed":\(seed),
-         "symptom":"症状","causes":[{"id":"a","text":"A"}],"hint_total":3,"hints":[],"reports":0}
+         "symptom":"症状","causes":[{"id":"c","text":"C"},{"id":"a","text":"A"},{"id":"b","text":"B"}],
+         "hint_total":3,"hints":[\((1...max(hints, 1)).prefix(hints).map { "\"ヒント\($0)\"" }.joined(separator: ","))],
+         "reports":\(reports)}
         """
         return try! JSONDecoder().decode(SessionView.self, from: Data(json.utf8))
+    }
+
+    static func result(_ outcome: String, env: Bool? = nil, cause: Bool? = nil) -> ReportResult {
+        var obj: [String: Any] = ["outcome": outcome, "reports": 0]
+        if let env { obj["env_ok"] = env }
+        if let cause { obj["cause_ok"] = cause }
+        return try! JSONDecoder().decode(ReportResult.self, from: JSONSerialization.data(withJSONObject: obj))
+    }
+
+    static func review(_ outcome: String, seed: Int64, hints: Int, reports: Int) -> Review {
+        let json = """
+        {"outcome":"\(outcome)","id":"INC-2041","seed":\(seed),"hints_opened":\(hints),"reports":\(reports),
+         "correct":[{"id":"a","text":"A"}],"explanation":"解説","steps":"手順",
+         "history":["ls","# ---- リセット ----","cat x"]}
+        """
+        return try! JSONDecoder().decode(Review.self, from: Data(json.utf8))
     }
 }
 

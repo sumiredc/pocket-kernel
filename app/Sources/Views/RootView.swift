@@ -34,7 +34,11 @@ struct RootView: View {
                 NavigationStack {
                     TicketListView(model: model)
                         .navigationDestination(isPresented: $model.isSessionPresented) {
-                            if let session = model.session {
+                            // 結果の画面は対応画面と同じページで差し替える。確認の alert が閉じる途中に
+                            // 別の画面を present すると、その present が落ちることがあるため
+                            if let result = model.result {
+                                ResultScreen(model: model, result: result)
+                            } else if let session = model.session {
                                 SessionScreen(model: model, session: session)
                             }
                         }
