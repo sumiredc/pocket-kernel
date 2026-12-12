@@ -15,7 +15,6 @@ final class LicenseUITests: XCTestCase {
         let app = d.app
         app.buttons["licenses"].tap()
         XCTAssertTrue(app.navigationBars["ライセンス"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.otherElements["licenses-missing"].exists, "licenses.json が同梱されていない")
         let row = app.buttons["license-app/pocket-kernel"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
@@ -27,7 +26,8 @@ final class LicenseUITests: XCTestCase {
         XCTAssertTrue(text.label.contains("Version 2, June 1991"))
 
         // ソースは、このアプリの版とビルド番号のリリース（project.yml の MARKETING_VERSION と CURRENT_PROJECT_VERSION）
-        let source = app.buttons["license-source"].exists ? app.buttons["license-source"] : app.links["license-source"]
+        // Link は OS の版によって button にも link にもなるので、種類を問わずに探す
+        let source = app.descendants(matching: .any)["license-source"].firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 10))
         XCTAssertEqual(source.label, "https://github.com/sumiredc/pocket-kernel/releases/tag/v0.1.0-1")
     }

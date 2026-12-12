@@ -3,12 +3,15 @@ import SwiftUI
 
 /// ライセンスの画面（PRD 3 章「ライセンスの表示」、docs/design.md 10 章）。
 struct LicenseListView: View {
-    @State private var state = LicenseScreenState.load(from: Bundle.main.url(forResource: "licenses", withExtension: "json"))
+    // 遷移先はリンクを描くたびに作られるので、読むのは画面を開いたときにする
+    @State private var state: LicenseScreenState?
 
     var body: some View {
         Group {
             switch state {
-            case .loaded(let catalog):
+            case nil:
+                ProgressView()
+            case .loaded(let catalog)?:
                 List {
                     ForEach(catalog.sections, id: \.category) { section in
                         Section(LicenseScreenState.title(of: section.category)) {
@@ -28,15 +31,20 @@ struct LicenseListView: View {
                         }
                     }
                 }
-            case .missing:
+            case .missing?:
                 ContentUnavailableView("一覧がありません", systemImage: "doc.text", description: Text(LicenseScreenState.missingMessage))
                     .accessibilityIdentifier("licenses-missing")
-            case .failed(let message):
+            case .failed(let message)?:
                 ContentUnavailableView("一覧を読めません", systemImage: "exclamationmark.triangle", description: Text(message))
             }
         }
         .navigationTitle("ライセンス")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if state == nil {
+                state = LicenseScreenState.load(from: Bundle.main.url(forResource: "licenses", withExtension: "json"))
+            }
+        }
     }
 }
 
@@ -68,7 +76,7 @@ struct LicenseDetailView: View {
                 }
             }
             ForEach(catalog.texts(of: item), id: \.id) { entry in
-                Section(entry.id) {
+                Section(LicenseScreenState.textTitle(of: entry.id)) {
                     Text(entry.text)
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)

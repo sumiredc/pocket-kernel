@@ -59,6 +59,13 @@ final class LicenseTests: XCTestCase {
         XCTAssertTrue(LicenseScreenState.missingMessage.contains("scripts/build-licenses.sh"))
     }
 
+    func testTextTitleHidesInternalKeys() {
+        XCTAssertEqual(LicenseScreenState.textTitle(of: "go:github.com/goccy/go-yaml"), "ライセンス文")
+        XCTAssertEqual(LicenseScreenState.textTitle(of: "go-linux:licenses/unkernel/LICENSE"), "ライセンス文")
+        XCTAssertEqual(LicenseScreenState.textTitle(of: "app"), "ライセンス文")
+        XCTAssertEqual(LicenseScreenState.textTitle(of: "GPL-2.0-only"), "GPL-2.0-only")
+    }
+
     func testScreenStateBrokenFileFails() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("broken-\(UUID()).json")
         try Data("{".utf8).write(to: url)

@@ -96,6 +96,12 @@ public enum LicenseScreenState: Equatable {
         }
     }
 
+    /// 文の見出し。SPDX の識別子はそのまま出し、内部の鍵（go:… など）は出さない
+    public static func textTitle(of id: String) -> String {
+        let isInternalKey = ["app", "gomobile", "go-runtime"].contains(id) || ["go:", "go-linux:", "swift:"].contains { id.hasPrefix($0) }
+        return isInternalKey ? "ライセンス文" : id
+    }
+
     /// 分類の見出し
     public static func title(of category: String) -> String {
         switch category {

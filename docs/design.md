@@ -385,7 +385,7 @@ scripts/build-image.sh
 - **イメージは、書いたときと同じ版の go-linux でしか読めない。** 違う版で作ったものは `oci.Read` がエラーを返すので、コアは `NewCore` でそのエラーをそのまま返す。CI でも、ビルドした `base.img` を `oci.Read` で読めることを確かめる
 - `base.img` は 93MB あり、リポジトリには入れない。出力先の既定は `build/base.img`（`.gitignore` 済み）
 - `scripts/build-image.sh` は、イメージに入ったパッケージの記録 `/lib/apk/db/installed` も `build/apk-installed` に書き出す。`base.img` から中のファイルを読む API は go-linux に無いので、同じタグの Docker イメージから取り出す
-- CI では、イメージのジョブが `base.img` と `apk-installed` を作り（キャッシュも 2 つ一緒）、`base.img` を成果物（artifact）として Go のジョブに渡す。作るのに使うファイル（`image/Dockerfile`・`scripts/build-image.sh`・`core/cmd/imagebuild/`・`core/go.mod`・`core/go.sum`）の中身をキーにキャッシュし、変わらなければビルドを飛ばす。go-linux の版は `go.mod` と `go.sum` に含まれる
+- CI では、イメージのジョブが `base.img` と `apk-installed` を作り（キャッシュも 2 つ一緒）、`base.img` を成果物（artifact）として Go のジョブと iOS のジョブに渡す。作るのに使うファイル（`image/Dockerfile`・`scripts/build-image.sh`・`core/cmd/imagebuild/`・`core/go.mod`・`core/go.sum`）の中身をキーにキャッシュし、変わらなければビルドを飛ばす。go-linux の版は `go.mod` と `go.sum` に含まれる
 - ベースの `alpine:3.22` のタグが指す中身が変わっても、キャッシュのキーは変わらない。キャッシュが残る間は、前に作ったイメージを使い続ける
 - 収録するパッケージは PRD 9 章が正。Dockerfile はそれに合わせる
 
@@ -456,7 +456,7 @@ flowchart LR
 - CI では、イメージのジョブが毎回 `licenses.json` を作り、Alpine の件数を `apk-installed` の `P:` の行数と突き合わせ、成果物にする。iOS のジョブはそれを受け取ってからビルドとテストをする
 - **アプリへの同梱:** `project.yml` の `postCompileScripts` で `build/licenses.json` を同梱リソースにコピーする。無いとき、Release の構成ではビルドを止め（一覧の無いアプリを配らない）、Debug では通して、画面に作り方を出す
 - **ライセンスの画面:** チケットの一覧のツールバーから開く。分類ごとの一覧 → 1 件でライセンス文とソースの入手先
-- **リリースの URL:** `https://github.com/sumiredc/pocket-kernel/releases/tag/v<CFBundleShortVersionString>-<CFBundleVersion>` を、アプリが自分の版から組み立てる。TestFlight では同じ版のままビルド番号だけを上げて配れるので、版だけのタグでは別のバイナリが同じタグを指してしまうため。版は `project.yml` の `MARKETING_VERSION` と `CURRENT_PROJECT_VERSION`
+- **リリースの URL:** `https://github.com/sumiredc/pocket-kernel/releases/tag/v<CFBundleShortVersionString>-<CFBundleVersion>` を、アプリが自分の版から組み立てる。TestFlight では同じ版のままビルド番号だけを上げて配れるので、版だけのタグでは別のバイナリが同じタグを指してしまうため。版は `project.yml` のプロジェクト全体の `MARKETING_VERSION` と `CURRENT_PROJECT_VERSION`
 
 ```sh
 scripts/build-image.sh && scripts/build-licenses.sh

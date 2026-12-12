@@ -46,14 +46,17 @@ struct TicketListView: View {
         .navigationTitle("チケット")
         .searchable(text: $model.filter.query, prompt: "検索")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { progress }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                filterMenu
-                sortMenu
+            ToolbarItemGroup(placement: .topBarLeading) {
+                progress
+                // 右側は絞り込みと並び替えで埋まり、狭い画面ではまとめられて見つけにくくなるので左に置く
                 NavigationLink { LicenseListView() } label: {
                     Label("ライセンス", systemImage: "doc.text")
                 }
                 .accessibilityIdentifier("licenses")
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                filterMenu
+                sortMenu
             }
         }
         .disabled(model.isBusy)

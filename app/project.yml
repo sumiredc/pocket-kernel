@@ -14,6 +14,10 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # ライセンスの画面は、この 2 つからソースのリリースのタグ v<版>-<ビルド番号> を組み立てる。
+    # 埋め込むフレームワークにも同じ版を付けるため、プロジェクト全体に置く
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -80,6 +84,7 @@ targets:
           src="$SRCROOT/../build/licenses.json"
           dst="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/licenses.json"
           rm -f "$dst"
+          mkdir -p "$(dirname "$dst")"
           if [ -f "$src" ]; then
             cp "$src" "$dst"
           elif [ "$CONFIGURATION" = Release ]; then
@@ -90,9 +95,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.app
-        # ライセンスの画面は、この 2 つからソースのリリースのタグ v<版>-<ビルド番号> を組み立てる
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel
