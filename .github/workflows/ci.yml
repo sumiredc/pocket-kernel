@@ -231,11 +231,19 @@ jobs:
       # 失敗したテストは 1 回だけやり直す。UI テストは失敗するとテストのプロセスが起動し直すので、やり直しも新しいプロセスで動かす
       # （-test-repetition-relaunch-enabled が無いと、起動し直した時点でやり直しが消える）。この設定では 1 件でも失敗すると
       # UI テストを全部もう一度動かすので、そのときだけ時間が約 2 倍になる。
-      # やり直したテストは warning に名前を出し、結果のバンドルを成果物に残す。不安定なテストを隠さないため
+      # やり直したテストは warning に名前を出し、結果のバンドルを成果物に残す。不安定なテストを隠さないため。
+      # VM の起動中にアプリが応答しなくなる失敗の原因を見分けるため、テストの間はマシンとアプリの様子を記録し、
+      # 失敗かやり直しがあったときはログも集めて成果物に残す（読み方は scripts/ci-ui-diagnostics.sh の冒頭）。
+      # 記録とログの収集が失敗しても、この手順の結果は xcodebuild の終了コードのままにする
       - name: UI tests
         id: ui
         run: |
           rb=build/ui-tests.xcresult
+          diag=build/ui-tests-diagnostics
+          start=$(date +%s)
+          scripts/ci-ui-diagnostics.sh record "$diag" &
+          recorder=$!
+          trap 'kill "$recorder" 2>/dev/null || true' EXIT INT TERM
           set +e
           xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelUITests -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES -resultBundlePath "$rb"
           status=$?
@@ -252,12 +260,21 @@ jobs:
             echo "retried=true" >> "$GITHUB_OUTPUT"
             echo "::warning::結果のバンドルから、やり直したテストを取り出せなかった"
           fi
+          if [ "$status" -ne 0 ] || grep -q '^retried=true$' "$GITHUB_OUTPUT"; then
+            scripts/ci-ui-diagnostics.sh collect "$diag" "${{ steps.sim.outputs.udid }}" "$start" || echo "::warning::UI テストの間のログを集められなかった"
+          fi
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && (steps.ui.outcome == 'failure' || steps.ui.outcome == 'cancelled' || steps.ui.outputs.retried == 'true')
         with:
           name: ui-tests-xcresult
           path: build/ui-tests.xcresult
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && (steps.ui.outcome == 'failure' || steps.ui.outcome == 'cancelled' || steps.ui.outputs.retried == 'true')
+        with:
+          name: ui-tests-diagnostics
+          path: build/ui-tests-diagnostics
           retention-days: 7
       # 計測の画面は Debug ビルドにだけ入れる。Swift の型の名前はリフレクションのメタデータに残るので、Release の実行ファイルにあれば入っている
       - name: Release has no measurement code

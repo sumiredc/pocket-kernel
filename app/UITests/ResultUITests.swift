@@ -126,14 +126,19 @@ final class ResultUITests: XCTestCase {
         return e.exists
     }
 
-    /// 報告の画面は、キーボードが閉じる途中に出ると最初の数回の tap を取りこぼすことがある。選ばれるまで押す
+    /// tap は選択を切り替えるので、反映を待たずに押し直すと選択を外す。遅いマシンでは値の反映に数秒かかるので十分に待ち、
+    /// 値が「未選択」のまま（tap を取りこぼした。キーボードが閉じる途中に出ると起きる）のときだけ 1 回押し直す
     private func select(_ cause: XCUIElement) {
         let selected = NSPredicate(format: "value == '選択'")
-        for _ in 0..<3 {
+        for attempt in 0..<2 {
             cause.tap()
-            if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: selected, object: cause)], timeout: 2) == .completed { return }
+            if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: selected, object: cause)], timeout: 10) == .completed { return }
+            let value = cause.value as? String
+            guard attempt == 0, value == "未選択" else {
+                XCTFail("\(cause.identifier) が選ばれない（値: \(value ?? "読めない")）")
+                return
+            }
         }
-        XCTFail("\(cause.identifier) が選ばれない")
     }
 
     private func causes() -> XCUIElementQuery {
