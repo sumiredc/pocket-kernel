@@ -1,11 +1,5 @@
-# リリースを作る（docs/design.md 10 章、手順は docs/release.md）。
-# 同梱イメージ base.img・apk-installed・licenses.json を、キャッシュを使わずに 1 回のビルドで作り、
-# 対応するソース（app・go-linux・alpine）と一緒にリリースに添付する。製品のビルドは、このリリースの base.img と licenses.json を使う。
-#
-# - 本物: v<版>-<ビルド番号> のタグの push。draft で作り、すべて添付してから公開する
-# - dry-run: workflow_dispatch（入力のタグ名）と、リリースの手順を変えた PR（タグは project.yml から組み立てる）。
-#   リリースを作らず、同じ添付を成果物 release-assets に出す。動かしたコミットをタグのコミットとみなし、
-#   「main に含まれること」と「既にリリースがあること」の検査だけを外す
+# リリースを作る。何をどう作るかは docs/design.md 10 章、人の手順は docs/release.md。
+# 本物はタグの push、dry-run は workflow_dispatch とリリースの手順を変えた PR。dry-run は preflight と publish を飛ばす
 name: Release
 
 on:
@@ -21,6 +15,7 @@ on:
       - .github/workflows/release.yml
       - scripts/build-sources.sh
       - scripts/release-tag.sh
+      - scripts/check-no-release.sh
       - core/cmd/sources/**
       - licenses/manifest.yaml
       - image/Dockerfile
@@ -39,6 +34,7 @@ jobs:
     name: Preflight
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       # draft のリリースは、書き込みの権限が無いと見えない
       contents: write
@@ -59,12 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: |
-          found=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.tag_name == env.TAG) | "\(.id) draft=\(.draft)"')
-          if [ -n "$found" ]; then
-            echo "::error::タグ $TAG のリリースが既にある（$found）。draft なら消してから Re-run する（docs/release.md）"
-            exit 1
-          fi
+        run: scripts/check-no-release.sh "$GITHUB_REPOSITORY" "$TAG"
 
   build:
     name: Build release assets
@@ -147,6 +138,8 @@ jobs:
           path: build/release-assets
           retention-days: 3
           compression-level: 0
+          # draft を消して build から Re-run したときに、前の試行の成果物と名前がぶつからないように
+          overwrite: true
           if-no-files-found: error
 
   # 本物だけ。build と同じ成果物を、draft のリリースに添付してから公開する
@@ -155,18 +148,28 @@ jobs:
     needs: [build]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
-          path: release-assets
+          path: ${{ runner.temp }}/release-assets
+      # 「Re-run failed jobs」で publish だけが動いたときに、2 つ目の draft を作らないよう、作る直前にも確かめる
+      - name: No release for the tag yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: scripts/check-no-release.sh "$GITHUB_REPOSITORY" "$TAG"
       - name: Create, attach and publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        working-directory: release-assets
+        working-directory: ${{ runner.temp }}/release-assets
         run: |
           sha256sum -c SHA256SUMS
           test "$(jq -r .tag release-info.json)" = "$TAG"
@@ -178,11 +181,14 @@ jobs:
           - release-info.json: タグ・コミット・版・ビルド番号
           確かめ方: shasum -a 256 -c SHA256SUMS"
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" --notes "$notes" -- *
-          # すべて添付できたことを確かめてから公開する
-          want=$(find . -maxdepth 1 -type f | wc -l)
-          got=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')
-          if [ "$got" -ne "$want" ]; then
-            echo "::error::添付が $got 件で、$want 件のはず。draft を消して Re-run する（docs/release.md）"
+          # 添付の名前と SHA-256 が手元のもの（SHA256SUMS 自身を含む）とすべて一致してから公開する。
+          # draft は tags の API で引けないので、一覧から探す
+          sha256sum -- * | sort > "$RUNNER_TEMP/want"
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.tag_name == env.TAG and .draft) | .assets[] | "\((.digest // "none") | ltrimstr("sha256:"))  \(.name)"' \
+            | sort > "$RUNNER_TEMP/got"
+          if ! diff "$RUNNER_TEMP/want" "$RUNNER_TEMP/got"; then
+            echo "::error::draft の添付が手元のものと合わない。draft を消して Re-run する（docs/release.md）"
             exit 1
           fi
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false
