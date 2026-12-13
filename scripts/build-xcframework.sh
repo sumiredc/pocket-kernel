@@ -26,5 +26,5 @@ export PATH
 
 rm -rf "$out"
 # x86_64 のシミュレータは作らない（開発も CI も Apple Silicon の Mac だけで、slice ごとにビルドの時間が膨らむため）
-(cd "$root/core" && gomobile bind -target ios/arm64,iossimulator/arm64 -iosversion 17.0 \
+(cd "$root/core" && gomobile bind -target ios/arm64,iossimulator/arm64 -iosversion 26.0 \
 	-ldflags "$ldflags" -o "$out" ./mobile)

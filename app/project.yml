@@ -5,7 +5,7 @@ name: PocketKernel
 options:
   bundleIdPrefix: dev.pocketkernel
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "26.0"
 packages:
   # 版を固定する。依存の版は app/Package.resolved で固定する（scripts/gen-xcodeproj.sh が生成したプロジェクトへ写す）
   SwiftTerm:

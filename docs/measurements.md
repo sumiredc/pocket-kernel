@@ -71,6 +71,8 @@ cat "$(xcrun simctl get_app_container <UDID> dev.pocketkernel.app data)/Document
 
 時間は ms、seed 1〜5 の「中央値 / 最大」。
 
+iOS 18.5 の行は、最低対応を iOS 26.0 に上げる前に測った参考値で、iPhone 16 と 17 のシミュレータの比較として残している（PRD Q-12）。
+
 | 端末 | ゲストのメモリ（MemTotal） | チケット | Start | Report(rejected) | Reset | GiveUp | peak phys_footprint |
 |---|---|---|---:|---:|---:|---:|---:|
 | iPhone 16（iOS 18.5） | 256MB（241MB） | INC-2041 | 180 / 3131 | 52 / 62 | 25 / 27 | 40 / 42 | 278MB |
