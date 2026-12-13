@@ -166,6 +166,17 @@ func TestCheckAlpine(t *testing.T) {
 	}
 }
 
+// source を持たない APKBUILD（alpine-base など）は、配布物が無くても通る
+func TestCheckAlpineWithoutSources(t *testing.T) {
+	origins, files := alpineFixture(t)
+	f := "alpine-sources/musl/"
+	delete(files, f+"distfiles/musl-1.2.5.tar.gz")
+	files[f+"aports/APKBUILD"] = tarFile{body: "pkgname=musl\ndepends=\"busybox\"\n"}
+	if err := checkAlpine(origins, makeTar(t, files)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCheckAlpineFails(t *testing.T) {
 	cases := map[string]struct {
 		change func(map[string]tarFile)
@@ -196,6 +207,9 @@ func TestCheckAlpineFails(t *testing.T) {
 		"REPO が main でも community でもない": {func(f map[string]tarFile) {
 			f["alpine-sources/musl/REPO"] = tarFile{body: "testing"}
 		}, "musl: REPO"},
+		"source があるのに sha512sums が無い": {func(f map[string]tarFile) {
+			f["alpine-sources/musl/aports/APKBUILD"] = tarFile{body: "pkgname=musl\nsource=\"musl-1.2.5.tar.gz\"\n"}
+		}, "musl: APKBUILD に source があるのに sha512sums が無い"},
 		"apk-installed に無い origin がある": {func(f map[string]tarFile) {
 			f["alpine-sources/zlib/REPO"] = tarFile{body: "main"}
 		}, "origin zlib は apk-installed に無い"},

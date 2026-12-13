@@ -217,11 +217,16 @@ func checkOrigin(o origin, files map[string]entry) []string {
 type sum struct{ hash, name string }
 
 // parseSHA512Sums は APKBUILD の sha512sums="…" の中の「ハッシュ  ファイル名」の行を読む。
+// source も sha512sums も無ければ、空を返す。
 func parseSHA512Sums(apkbuild []byte) ([]sum, error) {
 	s := string(apkbuild)
 	i := strings.Index(s, "\nsha512sums=")
 	if i < 0 {
-		return nil, fmt.Errorf("APKBUILD に sha512sums が無い")
+		// alpine-base のように、source を持たない APKBUILD には sha512sums も無い
+		if strings.Contains(s, "\nsource=") {
+			return nil, fmt.Errorf("APKBUILD に source があるのに sha512sums が無い")
+		}
+		return nil, nil
 	}
 	s = s[i+len("\nsha512sums="):]
 	if s == "" || (s[0] != '"' && s[0] != '\'') {

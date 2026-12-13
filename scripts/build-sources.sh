@@ -24,6 +24,9 @@ aports_git=https://github.com/alpinelinux/aports.git
 # abuild は、ここを上流より先に試す。Alpine が配布物を写しておく場所で、上流から消えたものもある
 distfiles_mirror=https://distfiles.alpinelinux.org/distfiles/v3.22
 tab=$(printf '\t')
+# macOS の tar が拡張属性を ._* のファイルとして入れないようにする
+COPYFILE_DISABLE=1
+export COPYFILE_DISABLE
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
