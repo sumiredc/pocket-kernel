@@ -1,0 +1,194 @@
+# リリースを作る。何をどう作るかは docs/design.md 10 章、人の手順は docs/release.md。
+# 本物はタグの push、dry-run は workflow_dispatch とリリースの手順を変えた PR。dry-run は preflight と publish を飛ばす
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "dry-run で使うタグ名（例: v0.1.0-1）。app/project.yml の版と一致しなければ失敗する"
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/build-sources.sh
+      - scripts/release-tag.sh
+      - scripts/check-no-release.sh
+      - core/cmd/sources/**
+      - licenses/manifest.yaml
+      - image/Dockerfile
+
+permissions:
+  contents: read
+
+# PR は新しい push で古い実行を取り消す。タグと workflow_dispatch は取り消さない
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # 本物だけ。数百 MB を取る前に、再実行と main の外のコミットを止める
+  preflight:
+    name: Preflight
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # draft のリリースは、書き込みの権限が無いと見えない
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # main に無いコミットから配ると、そのソースが公開の履歴に残らない
+      - name: Tag commit is in main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::タグのコミット $GITHUB_SHA が main に含まれない"
+            exit 1
+          fi
+      # draft も含めて、タグに対するリリースが既にあれば止める。作り直した base.img が混ざらないように
+      - name: No release for the tag yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: scripts/check-no-release.sh "$GITHUB_REPOSITORY" "$TAG"
+
+  build:
+    name: Build release assets
+    needs: [preflight]
+    # dry-run では preflight を飛ばすので、飛ばされたときも動かす
+    if: ${{ !cancelled() && (needs.preflight.result == 'success' || needs.preflight.result == 'skipped') }}
+    runs-on: ubuntu-24.04-arm
+    # 見積もり: イメージのビルド数分、go-linux のソース約 270MB、Alpine の配布物約 300MB
+    timeout-minutes: 90
+    steps:
+      # PR ではマージを試した一時的なコミットではなく、PR の先頭のコミットを使う
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      # 配るイメージとソースを同じビルドから作るため、キャッシュを使わない
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: Tag
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          case "$EVENT" in
+          push) tag=$REF_NAME; info=$tag ;;
+          workflow_dispatch) tag=$INPUT_TAG; info="dry-run:$tag" ;;
+          pull_request) tag=$(scripts/release-tag.sh); info="dry-run:$tag" ;;
+          *) echo "::error::想定していないイベント $EVENT"; exit 1 ;;
+          esac
+          # 形と、project.yml の版との一致を確かめる（PR では project.yml から組み立てたので形だけになる）
+          scripts/release-tag.sh "$tag"
+          {
+            echo "tag=$tag"
+            echo "info=$info"
+            echo "commit=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+      # イメージを作る手順と検査は CI と同じスクリプトを呼ぶ（docs/design.md 8 章・10 章）
+      - name: Build base.img
+        run: scripts/build-image.sh
+      - name: Check base.img
+        working-directory: core
+        run: go run ./cmd/imagebuild -verify ../build/base.img
+      - name: Build licenses.json
+        run: scripts/build-licenses.sh
+      - name: Check licenses.json
+        run: scripts/check-licenses.sh
+      - name: Build sources
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
+        run: scripts/build-sources.sh build/release-assets "$TAG" "$COMMIT"
+      - name: Assemble assets
+        env:
+          INFO_TAG: ${{ steps.tag.outputs.info }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
+        working-directory: build/release-assets
+        run: |
+          cp ../base.img ../apk-installed ../licenses.json .
+          version=$(../../scripts/release-tag.sh | sed 's/^v//')
+          jq -n --arg tag "$INFO_TAG" --arg commit "$COMMIT" --arg v "${version%-*}" --arg b "${version##*-}" \
+            '{tag: $tag, commit: $commit, version: $v, build: $b}' > release-info.json
+          cat release-info.json
+          # GitHub のリリースの添付は 1 ファイル 2 GiB まで
+          big=$(find . -type f -size +2097151k)
+          if [ -n "$big" ]; then
+            echo "::error::2 GiB を超える添付がある。分けて添付する: $big"
+            exit 1
+          fi
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          ls -l
+      # 約 1GB になるので短く残す。中身はすでに圧縮してあるので、zip ではもう圧縮しない
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: build/release-assets
+          retention-days: 3
+          compression-level: 0
+          # draft を消して build から Re-run したときに、前の試行の成果物と名前がぶつからないように
+          overwrite: true
+          if-no-files-found: error
+
+  # 本物だけ。build と同じ成果物を、draft のリリースに添付してから公開する
+  publish:
+    name: Publish release
+    needs: [build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/release-assets
+      # 「Re-run failed jobs」で publish だけが動いたときに、2 つ目の draft を作らないよう、作る直前にも確かめる
+      - name: No release for the tag yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: scripts/check-no-release.sh "$GITHUB_REPOSITORY" "$TAG"
+      - name: Create, attach and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        working-directory: ${{ runner.temp }}/release-assets
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(jq -r .tag release-info.json)" = "$TAG"
+          test "$(jq -r .commit release-info.json)" = "$GITHUB_SHA"
+          notes="同梱イメージ（base.img）・ライセンスの一覧（licenses.json）と、アプリに入るソフトウェアの対応するソース。
+          - app-source.tar.gz: このリポジトリの $TAG のソース
+          - go-linux-sources.tar: go-linux が同梱する Linux カーネル・BusyBox・unkernel・musl・Zig と翻訳の道具のソース
+          - alpine-sources.tar: base.img の Alpine のパッケージの aports と配布物（apk-installed の origin ごと）
+          - release-info.json: タグ・コミット・版・ビルド番号
+          確かめ方: shasum -a 256 -c SHA256SUMS"
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" --notes "$notes" -- *
+          # 添付の名前と SHA-256 が手元のもの（SHA256SUMS 自身を含む）とすべて一致してから公開する。
+          # draft は tags の API で引けないので、一覧から探す
+          sha256sum -- * | sort > "$RUNNER_TEMP/want"
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.tag_name == env.TAG and .draft) | .assets[] | "\((.digest // "none") | ltrimstr("sha256:"))  \(.name)"' \
+            | sort > "$RUNNER_TEMP/got"
+          if ! diff "$RUNNER_TEMP/want" "$RUNNER_TEMP/got"; then
+            echo "::error::draft の添付が手元のものと合わない。draft を消して Re-run する（docs/release.md）"
+            exit 1
+          fi
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false

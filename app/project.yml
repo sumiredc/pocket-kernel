@@ -118,7 +118,8 @@ targets:
         basedOnDependencyAnalysis: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.app
+        # PK_BUNDLE_ID_SUFFIX は scripts/archive-release.sh --assets-dir が .check を渡す（配れない確認用のアーカイブ）
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.app$(PK_BUNDLE_ID_SUFFIX)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel

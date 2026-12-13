@@ -31,6 +31,8 @@ type manifest struct {
 		GoLinuxVersion      string        `yaml:"go_linux_version"`
 		LinuxWasm2GoVersion string        `yaml:"linuxwasm2go_version"`
 		Items               []bundledItem `yaml:"items"`
+		// Sources は core/cmd/sources が読む（リリースに添付するソースの一覧）。ここでは読まない
+		Sources any `yaml:"sources"`
 	} `yaml:"go_linux"`
 	Swift          map[string]swiftPackage      `yaml:"swift"`
 	Aliases        map[string]string            `yaml:"alpine_aliases"`
