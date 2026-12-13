@@ -251,7 +251,7 @@ jobs:
           recorder=$!
           # EXIT だけにする。INT・TERM を捕まえると、キャンセルされても続きの行（ログの収集）へ進んでしまう
           # 後片付けの失敗で、手順の終了コード（xcodebuild のもの）を書き換えない
-          trap 'kill "$recorder" 2>/dev/null; wait "$recorder" 2>/dev/null || true' EXIT
+          trap '{ kill "$recorder"; wait "$recorder"; } 2>/dev/null || true' EXIT
           set +e
           xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelUITests -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES -resultBundlePath "$rb"
           status=$?
