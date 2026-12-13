@@ -8,10 +8,13 @@
 # 出力は build/PocketKernel-<版>-<ビルド番号>.xcarchive。HEAD がタグ v<版>-<ビルド番号> を指し、作業ツリーに変更が無いこと。
 # --assets-dir は確かめるためのもので、リリースのダウンロードとタグの検査を飛ばし、署名せず、bundle id を
 # dev.pocketkernel.app.check に替えて、名前に -not-for-distribution を付ける。このアーカイブは配れない。
+# 使う道具: git・gh（リリースのダウンロード）・jq・plutil・shasum・PlistBuddy・xcodegen・xcodebuild。
+# 確かめる内容は docs/design.md 2.5、手順は docs/release.md。
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 repo=sumiredc/pocket-kernel
+bundle_id_want=dev.pocketkernel.app
 check_bundle_id=dev.pocketkernel.app.check
 
 die() {
@@ -36,6 +39,10 @@ tickets=$(cd "$1" && pwd)
 # 製品のメモリ上限を黙って変えないため（scripts/build-xcframework.sh が読む）
 if [ -n "${PK_GUEST_MEMORY_MB+x}" ]; then
 	die "シェルに PK_GUEST_MEMORY_MB が残っている。unset してから回す"
+fi
+# 製品の bundle id を黙って変えないため（Xcode のスクリプトとビルド設定は xcodebuild の環境変数を受け継ぐ）
+if [ -n "${PK_BUNDLE_ID_SUFFIX+x}" ]; then
+	die "シェルに PK_BUNDLE_ID_SUFFIX が残っている。unset してから回す"
 fi
 if [ -n "$assets_dir" ]; then
 	if [ -n "${PK_TEAM_ID+x}" ]; then
@@ -79,7 +86,7 @@ else
 	draft=$(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft) || die "タグ $tag のリリースを読めない"
 	[ "$draft" = false ] || die "タグ $tag のリリースが公開されていない（draft）"
 	assets=$work/assets
-	gh release download "$tag" -R "$repo" -D "$assets"
+	gh release download "$tag" -R "$repo" -D "$assets" -p SHA256SUMS -p release-info.json -p base.img -p licenses.json
 	archive=$root/build/PocketKernel-$version.xcarchive
 fi
 
@@ -90,7 +97,8 @@ done
 for f in release-info.json base.img licenses.json; do
 	grep -q "  $f\$" "$assets/SHA256SUMS" || die "SHA256SUMS に $f が無い"
 done
-(cd "$assets" && shasum -a 256 -c SHA256SUMS) || die "SHA256SUMS と合わない"
+# 使う 3 つだけを照合する（本物のモードでは、要る添付だけをダウンロードする）
+(cd "$assets" && grep -E '  (release-info\.json|base\.img|licenses\.json)$' SHA256SUMS | shasum -a 256 -c -) || die "SHA256SUMS と合わない"
 info() { plutil -extract "$1" raw -o - "$assets/release-info.json"; }
 [ "$(info commit)" = "$head" ] || die "release-info.json のコミット $(info commit) が HEAD（${head}）と違う"
 if [ -n "$assets_dir" ]; then
@@ -142,9 +150,10 @@ diff -r "$tickets" "$app/Tickets" || die "アプリの Tickets/ が $tickets と
 check_no_sample_ids "$app/Tickets" "アプリの Tickets/"
 bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 if [ -n "$assets_dir" ]; then
-	[ "$bundle_id" = "$check_bundle_id" ] || die "bundle id が $bundle_id で、$check_bundle_id のはず"
+	bundle_id_want=$check_bundle_id
 	[ ! -e "$app/embedded.mobileprovision" ] || die "署名しないはずが embedded.mobileprovision がある"
 fi
+[ "$bundle_id" = "$bundle_id_want" ] || die "bundle id が ${bundle_id} で、${bundle_id_want} のはず"
 echo "できた: ${archive}（bundle id ${bundle_id}、タグ ${tag}、コミット ${head}）"
 if [ -n "$assets_dir" ]; then
 	echo "確かめるためのアーカイブで、署名しておらず配れない"
