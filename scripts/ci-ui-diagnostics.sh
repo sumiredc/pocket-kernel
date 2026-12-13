@@ -27,10 +27,11 @@ limit() {
   local p=$!
   (sleep "$secs" && kill "$p" 2>/dev/null && echo "${secs} 秒で打ち切った: $*" >> "$dir/collected.txt") &
   local w=$!
-  wait "$p"
+  wait "$p" 2>/dev/null
   local rc=$?
   pkill -P "$w" 2>/dev/null
   kill "$w" 2>/dev/null
+  wait "$w" 2>/dev/null
   return "$rc"
 }
 
