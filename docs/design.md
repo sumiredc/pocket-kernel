@@ -199,7 +199,11 @@ flowchart LR
 - **製品のアプリは、ビルド設定 `PK_TICKETS_SRC` に製品のチケットのディレクトリを絶対パスで渡してビルドする。** 渡さなければ `tickets-sample/` が入る。どちらでも、直下にある `ticket.yaml` を持つディレクトリだけを `Tickets/` にコピーし（`ticket.LoadAll` と同じ基準。ただし隠しディレクトリとシンボリックリンクは入れない）、リポジトリのルートを渡しても `.git` などは入らない。相対パス・存在しないディレクトリ・チケットが 0 件のときは、ビルドを失敗させる。空の値は、渡さなかったのと同じに扱われて見本が入る（Xcode は空のビルド設定をスクリプトに渡さず、区別できない）。相対パスは `app/` を起点に解決されて意図と違う場所を指し、空の `Tickets/` のアプリは作らないため
 - **シェルに環境変数 `PK_TICKETS_SRC` が残っていると、それもビルドに使われる。** Xcode のスクリプトは xcodebuild の環境変数を受け継ぐため。見本でビルドするつもりなら、シェルに残っていないことを確かめる
 - Release のビルドでも `PK_TICKETS_SRC` は必須にしない。このリポジトリの CI は Release も見本でビルドするため。製品のアプリに見本が入っていないことは、ビルドのログの「Tickets/ に〜から N 件を入れた」の行で確かめられる
-- **製品のアプリのアーカイブは `scripts/archive-release.sh <製品のチケットのディレクトリ>` で作る。** 公開済みのリリース（10 章）の `base.img` と `licenses.json` を使い、できたアプリの `Tickets/` が渡したディレクトリと `diff -r` で一致し、`tickets-sample/` のどの id も含まないことを確かめる。シェルに `PK_GUEST_MEMORY_MB` が残っていれば止まる。署名のチーム ID は `PK_TEAM_ID` で渡し、リポジトリには置かない。手順は [リリースの手順](release.md)
+- **製品のアプリのアーカイブは `scripts/archive-release.sh <製品のチケットのディレクトリ>` で作る。** 公開済みのリリース（10 章）の `base.img` と `licenses.json` を使うため。署名のチーム ID は `PK_TEAM_ID` で渡し、リポジトリには置かない。手順は [リリースの手順](release.md)。スクリプトは次を確かめ、どれかが外れれば止まる
+  - 作る前: 作業ツリーに変更が無い。HEAD がタグ `v<版>-<ビルド番号>` を指し、そのリリースが公開済み。ダウンロードした `base.img`・`licenses.json`・`release-info.json` が `SHA256SUMS` と合い、`release-info.json` のコミットが HEAD と同じ。渡したチケットに `tickets-sample/` の id が無い。シェルに `PK_GUEST_MEMORY_MB`・`PK_BUNDLE_ID_SUFFIX` が無い（製品のメモリ上限と bundle id を黙って変えるため）
+  - 作るとき: Go は `licenses.json` の `go-runtime` と同じ版を `GOTOOLCHAIN` で使う（手元の Go の版が、一覧に書いた版とずれないように）
+  - 作った後: アプリの `base.img`・`licenses.json` がリリースのものと同じ。`Tickets/` が渡したディレクトリと `diff -r` で一致し、`tickets-sample/` の id を含まない。bundle id が `dev.pocketkernel.app`
+  - `--assets-dir <dir>` は確かめるためのもので、リリースの代わりに dry-run の成果物を使う。リリースのダウンロードとタグの検査だけを飛ばし、署名せず（`CODE_SIGNING_ALLOWED=NO`。`PK_TEAM_ID` があれば止まる）、bundle id を `dev.pocketkernel.app.check` に替え、出力の名前に `-not-for-distribution` を付ける。App Store Connect にこの bundle id のアプリは無いので、Organizer で署名し直しても上げられない
 - **リリースのための品質テストは、`PK_IMAGE` にリリースの `base.img` を渡して回す。** 製品のチケットを、配るイメージと同じ中身で確かめるため。手元や CI で作り直したイメージは、`apk add` の時点の版で中身が変わりうる（8 章）
 
 ---
@@ -487,10 +491,11 @@ scripts/build-image.sh && scripts/build-licenses.sh
 
 ```mermaid
 flowchart LR
-  T["タグ v版-ビルド番号"] --> P["検査<br/>形・project.yml の版・main に含まれる・リリースがまだ無い"]
-  P --> B["キャッシュなしでビルド<br/>build-image.sh・build-licenses.sh"]
+  T["タグ v版-ビルド番号"] --> P["preflight<br/>main に含まれる・リリースがまだ無い"]
+  P --> V["build: タグの形・project.yml の版"]
+  V --> B["キャッシュなしでビルド<br/>build-image.sh・build-licenses.sh"]
   B --> S["scripts/build-sources.sh<br/>core/cmd/sources で一覧と検査"]
-  S --> R["draft のリリースに添付 → 公開"]
+  S --> R["publish: リリースがまだ無い<br/>→ draft に添付 → 添付の SHA-256 を照合 → 公開"]
 ```
 
 | 添付 | 中身 |
@@ -500,12 +505,12 @@ flowchart LR
 | `go-linux-sources.tar` | `licenses/manifest.yaml` の `go_linux.sources` の一覧（中は `go-linux-sources/<名前>/`）。URL から取るファイルは SHA-256 で、aports のディレクトリは git の tree の id で確かめる。Linux の tarball は、中に持つコミット（`git get-tar-commit-id`）が unkernel の使う stable のコミットと一致することも確かめる |
 | `alpine-sources.tar` | `apk-installed` の各 origin（`o:`）について、aports のコミット（`c:`）の `main/` か `community/` のディレクトリと配布物（中は `alpine-sources/<origin>/` の `aports/`・`distfiles/`・`REPO`・`COMMIT`）。配布物は `alpine:3.22` のコンテナ（arm64）で `abuild fetch verify` が取り、APKBUILD の `sha512sums` と照合する。`abuild` は `distfiles.alpinelinux.org/distfiles/v3.22` を先に試し、無ければ上流から取る |
 | `release-info.json` | タグ・コミットの SHA・版・ビルド番号。製品のビルドが、手元のコミットとリリースの組み合わせを照合する |
-| `SHA256SUMS` | 上のすべての SHA-256。添付の欠けとダウンロードの破損を確かめる（後からの差し替えは防げない。タグのルールセットで扱う） |
+| `SHA256SUMS` | 上のすべての SHA-256。添付の欠けとダウンロードの破損を確かめる。後からの差し替えは、`SHA256SUMS` ごと差し替えられるので、これだけでは防げない（タグのルールセットはタグを守るだけで、添付の差し替えは防げない）。差し替えは、ルールセットと、公開した後に有効にするかを決める immutable releases で扱う |
 
 - **`go-linux` の一覧は `licenses/manifest.yaml` の `go_linux.sources` が正。** go-linux の `THIRD-PARTY.md` だけでは版や配布物が決まらないものがあるため、そこから辿れる版（unkernel の `kernel/build.sh`・`guest/base/pins.sh`、linux-wasm の `go.mod`）で決めた。go-linux の版を上げると、`core/cmd/licenses` と `core/cmd/sources` が版の違いで止まるので、一覧を人が見直す
 - **`core/cmd/sources` は、集めたアーカイブが一覧と 1 対 1 で合うかを検査する。** 一覧のものの欠け・ハッシュの違い・一覧に無いもの、`apk-installed` の origin の欠け・余り、配布物の欠け・`sha512sums` との違いのどれでも失敗し、リリースを作らない。上流から取れないものがあっても同じ
 - **版とタグ:** タグは `^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$` の形で、`app/project.yml` の版と一致し、タグのコミットが `main` に含まれること。どれかが外れればリリースを作らない（`scripts/release-tag.sh` が形と版を確かめる）。版の正は `project.yml` で、ビルド番号を上げるたびに版を変えるコミットを `main` に入れてからタグを付ける
-- **リリースは draft で作り、すべての添付が済んでから公開する。** タグに対するリリースが既にあれば（draft も含む）、ビルドの前に失敗する。再実行で作り直した `base.img` が混ざらないようにするため
+- **リリースは draft で作り、すべての添付が済んでから公開する。** タグに対するリリースが既にあれば（draft も含む）、ビルドの前（preflight）と draft を作る直前（publish）に失敗する。再実行で作り直した `base.img` が混ざらないようにし、publish だけを再実行しても 2 つ目の draft を作らないため。公開の前に、draft の添付の名前と SHA-256（API の `digest`）が、ビルドしたものとすべて一致することを確かめる
 - **dry-run:** `workflow_dispatch`（入力のタグ名）と、リリースの手順を変えた PR で、本物と同じ手順を通して成果物 `release-assets` に出す。動かしたコミットをタグのコミットとみなし、「`main` に含まれること」と「既にリリースがあること」の検査だけを外す。`release-info.json` の `tag` は `dry-run:<タグ名>`
 - `v*` のタグには、更新と削除を禁じるルールセットを置く。配ったバイナリが指すタグが、後から別のコミットを指さないようにするため
 
