@@ -18,6 +18,9 @@ const goLinux = "github.com/goccy/go-linux"
 type goLinuxSources struct {
 	GoLinuxVersion string   `yaml:"go_linux_version"`
 	Sources        []source `yaml:"sources"`
+	// 以下は core/cmd/licenses が読む。未知のフィールドで止めるために名前だけ受ける
+	LinuxWasm2GoVersion string `yaml:"linuxwasm2go_version"`
+	Items               any    `yaml:"items"`
 }
 
 // source は go-linux の一覧の 1 件。アーカイブの go-linux-sources/<Name>/ に入る。
@@ -56,20 +59,28 @@ var (
 )
 
 func loadManifest(path string) (goLinuxSources, error) {
-	var m struct {
-		GoLinux goLinuxSources `yaml:"go_linux"`
-	}
+	var g goLinuxSources
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return m.GoLinux, err
+		return g, err
+	}
+	// manifest のほかの節は core/cmd/licenses が厳密に読む。ここでは go_linux の節を、未知のフィールドで止めて読む
+	var m struct {
+		GoLinux yaml.RawMessage `yaml:"go_linux"`
 	}
 	if err := yaml.Unmarshal(b, &m); err != nil {
-		return m.GoLinux, fmt.Errorf("%s: %w", path, err)
+		return g, fmt.Errorf("%s: %w", path, err)
 	}
-	if err := m.GoLinux.validate(); err != nil {
-		return m.GoLinux, fmt.Errorf("%s: %w", path, err)
+	if len(m.GoLinux) == 0 {
+		return g, fmt.Errorf("%s: go_linux が無い", path)
 	}
-	return m.GoLinux, nil
+	if err := yaml.UnmarshalWithOptions(m.GoLinux, &g, yaml.DisallowUnknownField()); err != nil {
+		return g, fmt.Errorf("%s の go_linux: %w", path, err)
+	}
+	if err := g.validate(); err != nil {
+		return g, fmt.Errorf("%s: %w", path, err)
+	}
+	return g, nil
 }
 
 // validate は、一覧の書き方の誤りを、取り始める前に見つける。名前はアーカイブのパスになるので、

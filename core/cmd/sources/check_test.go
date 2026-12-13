@@ -330,3 +330,37 @@ func TestValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// リポジトリの manifest がそのまま読める（go_linux のほかの項目も受け入れる）
+func TestLoadRepositoryManifest(t *testing.T) {
+	g, err := loadManifest("../../../licenses/manifest.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Sources) == 0 {
+		t.Fatal("go_linux.sources が空")
+	}
+}
+
+// go_linux の節の書き間違い（未知のフィールド）で止まる
+func TestLoadManifestRejectsUnknownField(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "manifest.yaml")
+	body := `app:
+  name: x
+go_linux:
+  go_linux_version: v0.1.1
+  sources:
+    - name: linux
+      version: 7.3.8
+      files:
+        - name: linux.tar.xz
+          url: https://example.org/linux.tar.xz
+          sha265: ` + strings.Repeat("0", 64) + "\n"
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := loadManifest(p)
+	if err == nil || !strings.Contains(err.Error(), "sha265") {
+		t.Fatalf("err = %v、want sha265 を含む", err)
+	}
+}

@@ -52,7 +52,8 @@ func readTar(r io.Reader, top string) (map[string]entry, error) {
 		switch h.Typeflag {
 		case tar.TypeReg:
 			e.mode = "100644"
-			if h.Mode&0o111 != 0 {
+			// git と同じく、所有者の実行ビットだけを見る
+			if h.Mode&0o100 != 0 {
 				e.mode = "100755"
 			}
 			content = tr
