@@ -134,6 +134,7 @@ final class ResultUITests: XCTestCase {
             cause.tap()
             if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: selected, object: cause)], timeout: 10) == .completed { return }
             let value = cause.value as? String
+            if value == "選択" { return }
             guard attempt == 0, value == "未選択" else {
                 XCTFail("\(cause.identifier) が選ばれない（値: \(value ?? "読めない")）")
                 return

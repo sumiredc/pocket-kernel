@@ -5,17 +5,34 @@
 #   scripts/ci-ui-diagnostics.sh record <dir>                 # 止められるまで、数秒おきに記録する（裏で動かす）
 #   scripts/ci-ui-diagnostics.sh collect <dir> <udid> <start>  # <start>（エポック秒）から今までのログを集める
 #
-# 記録（<dir>/samples.log）の読み方。各記録は「=== <エポック秒>」で始まり、xcresult の操作の時刻と照らし合わせられる。
-# - app threads: アプリのスレッドごとの CPU。最初の行がメインスレッド。Go のコアも同じプロセスにあるので、
-#   メインスレッドが高ければメインスレッドの詰まり、メインスレッド以外（主に Go）が高ければ VM、
-#   全部ほぼ 0 なら待っているかシミュレータの停止。%CPU は時間で減衰する平均なので、TIME（累積）の差もあわせて見る
-# - top: マシン全体で CPU を多く使うプロセス。シミュレータの中の裏の処理（Apple Intelligence の準備など）もここに出る
-# - sysctl: スワップの量、負荷の平均、メモリの逼迫の段階（kern.memorystatus_vm_pressure_level: 1 普通、2 警告、4 危険）
+# 記録の読み方は、CI のワークフローの UI tests の手順のコメントにある。
 set -u
 
 cmd=${1:-}
+case "$cmd" in
+record | collect) ;;
+*)
+  echo "使い方: $0 record <dir> | collect <dir> <udid> <start>" >&2
+  exit 2
+  ;;
+esac
 dir=${2:?出力先のディレクトリ}
 mkdir -p "$dir"
+
+# limit <秒> <コマンド...>: 時間を超えたら止める。ログの収集でジョブの時間切れを招かないため
+limit() {
+  local secs=$1
+  shift
+  "$@" &
+  local p=$!
+  (sleep "$secs" && kill "$p" 2>/dev/null && echo "${secs} 秒で打ち切った: $*" >> "$dir/collected.txt") &
+  local w=$!
+  wait "$p"
+  local rc=$?
+  pkill -P "$w" 2>/dev/null
+  kill "$w" 2>/dev/null
+  return "$rc"
+}
 
 case "$cmd" in
 record)
@@ -43,23 +60,21 @@ collect)
   to=$(date '+%Y-%m-%d %H:%M:%S')
   # アプリは何もログを出さないので、シミュレータ全体を残す
   if xcrun simctl list devices booted | grep -q "$udid"; then
-    xcrun simctl spawn "$udid" log show --style compact --start "$from" --end "$to" 2>&1 | gzip > "$dir/simulator.log.gz"
+    limit 300 xcrun simctl spawn "$udid" log show --style compact --start "$from" --end "$to" > "$dir/simulator.log" 2>&1
+    gzip -f "$dir/simulator.log"
   else
     echo "シミュレータが起動していないので、シミュレータのログは集めなかった" > "$dir/simulator.log.skipped"
   fi
-  log show --style compact --start "$from" --end "$to" \
+  limit 120 log show --style compact --start "$from" --end "$to" \
     --predicate 'process == "testmanagerd" OR process == "CoreSimulatorService" OR subsystem BEGINSWITH "com.apple.CoreSimulator"' \
-    2>&1 | gzip > "$dir/host.log.gz"
+    > "$dir/host.log" 2>&1
+  gzip -f "$dir/host.log"
   # UI テストの間にできたクラッシュとハングの報告
   mkdir -p "$dir/DiagnosticReports"
   for d in "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports; do
     [ -d "$d" ] || continue
     find "$d" -type f -newermt "$from" -exec cp {} "$dir/DiagnosticReports/" \; 2>/dev/null
   done
-  echo "$from から $to までを集めた" > "$dir/collected.txt"
-  ;;
-*)
-  echo "使い方: $0 record <dir> | collect <dir> <udid> <start>" >&2
-  exit 2
+  echo "$from から $to までを集めた" >> "$dir/collected.txt"
   ;;
 esac
