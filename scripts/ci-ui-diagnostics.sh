@@ -1,0 +1,88 @@
+#!/bin/bash
+# CI の UI テストの間、マシンとアプリの様子を記録し、失敗したときにログを集める。
+# UI テストが VM の起動中に応答しなくなる失敗の原因を見分けるための材料で、テストの結果には影響させない。
+#
+#   scripts/ci-ui-diagnostics.sh record <dir>                 # 止められるまで、数秒おきに記録する（裏で動かす）
+#   scripts/ci-ui-diagnostics.sh collect <dir> <udid> <start>  # <start>（エポック秒）から今までのログを集める
+#
+# 記録の読み方は、CI のワークフローの UI tests の手順のコメントにある。
+set -u
+
+cmd=${1:-}
+case "$cmd" in
+record | collect) ;;
+*)
+  echo "使い方: $0 record <dir> | collect <dir> <udid> <start>" >&2
+  exit 2
+  ;;
+esac
+dir=${2:?出力先のディレクトリ}
+mkdir -p "$dir"
+
+# limit <秒> <コマンド...>: 時間を超えたら止める。ログの収集でジョブの時間切れを招かないため
+limit() {
+  local secs=$1
+  shift
+  "$@" &
+  local p=$!
+  (sleep "$secs" && kill "$p" 2>/dev/null && echo "${secs} 秒で打ち切った: $*" >> "$dir/collected.txt") 2>/dev/null &
+  local w=$!
+  wait "$p" 2>/dev/null
+  local rc=$?
+  pkill -P "$w" 2>/dev/null
+  kill "$w" 2>/dev/null
+  wait "$w" 2>/dev/null
+  return "$rc"
+}
+
+case "$cmd" in
+record)
+  trap 'exit 0' INT TERM
+  while :; do
+    {
+      echo "=== $(date +%s)"
+      echo "--- sysctl"
+      sysctl vm.swapusage vm.loadavg kern.memorystatus_vm_pressure_level 2>&1
+      echo "--- app threads"
+      # UI テストはテストごとにアプリを起動し直すので、pid は毎回引き直す
+      pid=$(pgrep -n -f 'PocketKernel\.app/PocketKernel( |$)' || true)
+      if [ -n "$pid" ]; then ps -M -p "$pid" 2>&1; else echo "(アプリは動いていない)"; fi
+      echo "--- top"
+      # 1 回目の %CPU は正しくないので、2 回目だけを残す
+      top -l 2 -s 1 -o cpu -n 12 -stats pid,command,cpu,time,mem 2>&1 | awk '/^Processes:/ { n++ } n == 2'
+    } >> "$dir/samples.log"
+    sleep 4
+  done
+  ;;
+collect)
+  udid=${3:?シミュレータの udid}
+  start=${4:?開始のエポック秒}
+  from=$(date -r "$start" '+%Y-%m-%d %H:%M:%S')
+  to=$(date '+%Y-%m-%d %H:%M:%S')
+  # アプリは何もログを出さないので、シミュレータ全体を残す。xcodebuild は終わるとシミュレータを止めるが、
+  # ログはシミュレータの中に残っているので、起動し直して読む
+  booted=yes
+  if ! xcrun simctl list devices booted | grep -q "$udid"; then
+    booted=no
+    limit 180 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
+  fi
+  if xcrun simctl list devices booted | grep -q "$udid"; then
+    limit 300 xcrun simctl spawn "$udid" log show --style compact --start "$from" --end "$to" > "$dir/simulator.log" 2>&1
+    gzip -f "$dir/simulator.log"
+    [ "$booted" = yes ] || xcrun simctl shutdown "$udid" > /dev/null 2>&1
+  else
+    echo "シミュレータを起動できなかったので、シミュレータのログは集めなかった" > "$dir/simulator.log.skipped"
+  fi
+  limit 120 log show --style compact --start "$from" --end "$to" \
+    --predicate 'process == "testmanagerd" OR process == "CoreSimulatorService" OR subsystem BEGINSWITH "com.apple.CoreSimulator"' \
+    > "$dir/host.log" 2>&1
+  gzip -f "$dir/host.log"
+  # UI テストの間にできたクラッシュとハングの報告
+  mkdir -p "$dir/DiagnosticReports"
+  for d in "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports; do
+    [ -d "$d" ] || continue
+    find "$d" -type f -newermt "$from" -exec cp {} "$dir/DiagnosticReports/" \; 2>/dev/null
+  done
+  echo "$from から $to までを集めた" >> "$dir/collected.txt"
+  ;;
+esac
