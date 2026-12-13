@@ -18,7 +18,9 @@ out=$(cd "$1" && pwd)
 tag=$2
 commit=$3
 apk=$root/build/apk-installed
-aports_url=https://gitlab.alpinelinux.org/alpine/aports
+# aports は GitHub の公式の写しから git で取る。コミットの SHA が中身を決めるので、どこから取っても同じ。
+# gitlab.alpinelinux.org の archive は、GitHub Actions のランナーからは拒まれる（HTTP 418）
+aports_git=https://github.com/alpinelinux/aports.git
 # abuild は、ここを上流より先に試す。Alpine が配布物を写しておく場所で、上流から消えたものもある
 distfiles_mirror=https://distfiles.alpinelinux.org/distfiles/v3.22
 tab=$(printf '\t')
@@ -33,22 +35,30 @@ sha256_of() {
 	fi
 }
 
-# fetch_aports <コミット> <main/名前 か community/名前> <展開先>: aports のコミットの 1 つのディレクトリを取る。
-# 無ければ（404）1 を返し、ほかの失敗では止まる
-fetch_aports() {
-	tgz=$work/aports.tar.gz
-	code=$(curl -sSL --retry 3 --retry-all-errors -o "$tgz" -w '%{http_code}' "$aports_url/-/archive/$1/aports-$1.tar.gz?path=$2")
-	case $code in
-	200) ;;
-	404) return 1 ;;
-	*)
-		echo "aports $1 の $2 を取れない（HTTP ${code}）" >&2
-		exit 1
-		;;
-	esac
+# aports: 要るコミットの tree だけをまとめて取り（blob は取らない）、要るディレクトリの blob をまとめて取る
+aports=$work/aports.git
+aports_init() {
+	git init -q --bare "$aports"
+	git -C "$aports" remote add origin "$aports_git"
+	echo "aports: $(wc -l <"$1" | tr -d ' ') 件のコミットを取る"
+	git -C "$aports" fetch -q --depth=1 --filter=blob:none --no-tags origin $(cat "$1")
+}
+# aports_has <コミット> <main/名前 など>: そのコミットにディレクトリがあるか
+aports_has() {
+	[ "$(git -C "$aports" cat-file -t "$1:$2" 2>/dev/null)" = tree ]
+}
+# aports_prefetch <「コミット ディレクトリ」の行のファイル>: ディレクトリの blob をまとめて取る（1 つずつ取ると遅い）
+aports_prefetch() {
+	while read -r c dir; do
+		git -C "$aports" ls-tree -r "$c" -- "$dir"
+	done <"$1" | awk '$2 == "blob" { print $3 }' | sort -u >"$work/blobs"
+	echo "aports: $(wc -l <"$work/blobs" | tr -d ' ') 件のファイルを取る"
+	git -C "$aports" -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin origin <"$work/blobs"
+}
+# aports_extract <コミット> <ディレクトリ> <展開先>
+aports_extract() {
 	mkdir -p "$3"
-	# 中は aports-<コミット>-<repo>-<名前>/<repo>/<名前>/…
-	tar xzf "$tgz" -C "$3" --strip-components=3
+	git -C "$aports" archive --format=tar "$1" -- "$2" | tar xf - -C "$3" --strip-components=2
 	test -f "$3/APKBUILD" || {
 		echo "aports $1 の $2 に APKBUILD が無い" >&2
 		exit 1
@@ -67,7 +77,13 @@ while IFS=$tab read -r _ name file url sha git_commit; do
 	dst=$gl/$name/$file
 	mkdir -p "$gl/$name"
 	echo "go-linux: $name/$file"
-	curl -fsSL --retry 3 --retry-all-errors -o "$dst" "$url"
+	# 同じ中身のファイル（musl の tarball）は 1 度だけ取る
+	same=$(find "$gl" -type f -name "$file" | head -n 1)
+	if [ -n "$same" ] && [ "$(sha256_of "$same")" = "$sha" ]; then
+		cp "$same" "$dst"
+	else
+		curl -fsSL --retry 3 --retry-all-errors -o "$dst" "$url"
+	fi
 	got=$(sha256_of "$dst")
 	if [ "$got" != "$sha" ]; then
 		echo "$url の SHA-256 が $got で、manifest の $sha と違う" >&2
@@ -88,32 +104,49 @@ while IFS=$tab read -r _ name file url sha git_commit; do
 		fi
 	fi
 done <"$work/files"
-grep "^aports$tab" "$work/plan" >"$work/aports" || true
+grep "^aports$tab" "$work/plan" | cut -f3,4 | tr '\t' ' ' >"$work/gl-dirs" || true
+grep "^alpine$tab" "$work/plan" | cut -f2,3 | tr '\t' ' ' >"$work/origins"
+{
+	cut -d' ' -f1 "$work/gl-dirs"
+	cut -d' ' -f2 "$work/origins"
+} | sort -u >"$work/commits"
+aports_init "$work/commits"
+
+# alpine の origin が main か community かを決める
+al=$work/alpine-sources
+cp "$work/gl-dirs" "$work/dirs"
+while read -r origin c; do
+	if aports_has "$c" "main/$origin"; then
+		repo=main
+	elif aports_has "$c" "community/$origin"; then
+		repo=community
+	else
+		echo "aports $c に main/$origin も community/$origin も無い" >&2
+		exit 1
+	fi
+	mkdir -p "$al/$origin"
+	echo "$repo" >"$al/$origin/REPO"
+	echo "$c" >"$al/$origin/COMMIT"
+	echo "$c $repo/$origin" >>"$work/dirs"
+done <"$work/origins"
+aports_prefetch "$work/dirs"
+
+grep "^aports$tab" "$work/plan" >"$work/gl-aports" || true
 while IFS=$tab read -r _ name c dir; do
 	echo "go-linux: $name/aports（$c の ${dir}）"
-	fetch_aports "$c" "$dir" "$gl/$name/aports" || {
+	aports_has "$c" "$dir" || {
 		echo "aports $c に $dir が無い" >&2
 		exit 1
 	}
-done <"$work/aports"
+	aports_extract "$c" "$dir" "$gl/$name/aports"
+done <"$work/gl-aports"
 tar cf "$out/go-linux-sources.tar" -C "$work" go-linux-sources
 
 # alpine: aports のディレクトリはここで取り、配布物は alpine:3.22 のコンテナで abuild に取らせて sha512sums と照合する
-al=$work/alpine-sources
-grep "^alpine$tab" "$work/plan" >"$work/origins"
-while IFS=$tab read -r _ origin c; do
-	for repo in main community; do
-		if fetch_aports "$c" "$repo/$origin" "$al/$origin/aports"; then
-			break
-		fi
-		if [ "$repo" = community ]; then
-			echo "aports $c に main/$origin も community/$origin も無い" >&2
-			exit 1
-		fi
-	done
-	echo "$repo" >"$al/$origin/REPO"
-	echo "$c" >"$al/$origin/COMMIT"
+while read -r origin c; do
+	repo=$(cat "$al/$origin/REPO")
 	echo "alpine: ${origin}（$c の ${repo}）"
+	aports_extract "$c" "$repo/$origin" "$al/$origin/aports"
 done <"$work/origins"
 # abuild は APKBUILD のディレクトリに src/ を作るので、写しで動かし、添付する aports/ は取ったままにする。
 # コンテナは root で書くので、最後に持ち主をこのユーザーに戻す（後片付けで消せるように）
