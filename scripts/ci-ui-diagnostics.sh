@@ -25,7 +25,7 @@ limit() {
   shift
   "$@" &
   local p=$!
-  (sleep "$secs" && kill "$p" 2>/dev/null && echo "${secs} 秒で打ち切った: $*" >> "$dir/collected.txt") &
+  (sleep "$secs" && kill "$p" 2>/dev/null && echo "${secs} 秒で打ち切った: $*" >> "$dir/collected.txt") 2>/dev/null &
   local w=$!
   wait "$p" 2>/dev/null
   local rc=$?
@@ -59,12 +59,19 @@ collect)
   start=${4:?開始のエポック秒}
   from=$(date -r "$start" '+%Y-%m-%d %H:%M:%S')
   to=$(date '+%Y-%m-%d %H:%M:%S')
-  # アプリは何もログを出さないので、シミュレータ全体を残す
+  # アプリは何もログを出さないので、シミュレータ全体を残す。xcodebuild は終わるとシミュレータを止めるが、
+  # ログはシミュレータの中に残っているので、起動し直して読む
+  booted=yes
+  if ! xcrun simctl list devices booted | grep -q "$udid"; then
+    booted=no
+    limit 180 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
+  fi
   if xcrun simctl list devices booted | grep -q "$udid"; then
     limit 300 xcrun simctl spawn "$udid" log show --style compact --start "$from" --end "$to" > "$dir/simulator.log" 2>&1
     gzip -f "$dir/simulator.log"
+    [ "$booted" = yes ] || xcrun simctl shutdown "$udid" > /dev/null 2>&1
   else
-    echo "シミュレータが起動していないので、シミュレータのログは集めなかった" > "$dir/simulator.log.skipped"
+    echo "シミュレータを起動できなかったので、シミュレータのログは集めなかった" > "$dir/simulator.log.skipped"
   fi
   limit 120 log show --style compact --start "$from" --end "$to" \
     --predicate 'process == "testmanagerd" OR process == "CoreSimulatorService" OR subsystem BEGINSWITH "com.apple.CoreSimulator"' \
