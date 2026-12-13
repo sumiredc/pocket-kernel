@@ -211,6 +211,9 @@ jobs:
       # -skipPackagePluginValidation: SwiftTerm のビルド時のプラグイン（git で版を読む）を、信頼の操作なしで動かす
       - name: Build app (Debug)
         run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
+      # PK_TICKETS_SRC を渡さないビルドには、見本のチケットがそのまま入る（docs/design.md 2.5）
+      - name: Check bundled tickets
+        run: diff -r tickets-sample build/DerivedData/Build/Products/Debug-iphonesimulator/PocketKernel.app/Tickets
       - name: Build app (Release)
         run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Release -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
       # 端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ

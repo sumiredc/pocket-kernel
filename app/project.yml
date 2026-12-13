@@ -68,14 +68,38 @@ targets:
       - target: PocketKernelKit
         embed: true
       - package: SwiftTerm
-    # 見本のチケットを、設計 1 章の同梱リソースの名前 Tickets/ で入れる
+    # チケットを、設計 1 章の同梱リソースの名前 Tickets/ で入れる。ビルド設定 PK_TICKETS_SRC（絶対パス）を渡せばそこから、
+    # 渡さなければ tickets-sample/ から。ticket.yaml を持つ直下のディレクトリだけをコピーする（docs/design.md 2.5）
     postCompileScripts:
       - name: Copy tickets
         script: |
+          set -e
+          # 空の値は渡さなかったのと同じに扱う。Xcode は空のビルド設定をスクリプトに渡さず、区別できないため
+          src=${PK_TICKETS_SRC:-$SRCROOT/../tickets-sample}
+          case "$src" in
+            /*) ;;
+            *) echo "error: PK_TICKETS_SRC は絶対パスで渡す（渡された値: ${src}）"; exit 1 ;;
+          esac
+          if [ ! -d "$src" ]; then
+            echo "error: PK_TICKETS_SRC のディレクトリが無い: $src"
+            exit 1
+          fi
           dst="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Tickets"
           rm -rf "$dst"
           mkdir -p "$dst"
-          cp -R "$SRCROOT/../tickets-sample/." "$dst/"
+          n=0
+          for d in "$src"/*/; do
+            [ -f "$d/ticket.yaml" ] || continue
+            # シンボリックリンクは端末で切れるので入れない（ticket.LoadAll も読まない）
+            [ -L "${d%/}" ] && continue
+            cp -R "${d%/}" "$dst/"
+            n=$((n + 1))
+          done
+          if [ "$n" -eq 0 ]; then
+            echo "error: $src の直下に ticket.yaml を持つディレクトリが無い"
+            exit 1
+          fi
+          echo "Tickets/ に $src から $n 件を入れた"
         basedOnDependencyAnalysis: false
       # ライセンスの一覧（scripts/build-licenses.sh が作る）。Release では無ければ止め、一覧の無いアプリを配らない。
       # Debug では無くても通し、画面に作り方を出す（docs/design.md 10 章）
@@ -100,7 +124,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel
         # gomobile の Go のランタイムが res_9_* を使う
         OTHER_LDFLAGS: ["-lresolv"]
-        # 上のスクリプトはリポジトリの tickets-sample/ を読むので、スクリプトのサンドボックスを外す
+        # 上のスクリプトはアプリの外のディレクトリ（tickets-sample/ か PK_TICKETS_SRC）を読むので、スクリプトのサンドボックスを外す
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # Core.xcframework に x86_64 のシミュレータの slice は無い（scripts/build-xcframework.sh）
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
