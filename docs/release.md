@@ -47,11 +47,13 @@ gh run list --workflow release.yml --limit 1
 
 ## 3. 品質テストを回す
 
-製品のチケットの品質テスト（設計 9 章）を、リリースの `base.img` で回す。
+製品のチケットの品質テスト（設計 9 章）を、タグのコミットで、`SHA256SUMS` で照合したリリースの `base.img` を使って回す（設計 2.5）。
 
 ```sh
-gh release download <タグ> -R sumiredc/pocket-kernel -p base.img -D /tmp/rel
-(cd core && PK_IMAGE=/tmp/rel/base.img PK_TICKETS_DIR=/path/to/private-tickets go test ./ticket/...)
+git checkout <タグ> &&
+  gh release download <タグ> -R sumiredc/pocket-kernel -p base.img -p SHA256SUMS -D /tmp/rel-<タグ> &&
+  (cd /tmp/rel-<タグ> && grep '  base.img$' SHA256SUMS | shasum -a 256 -c -) &&
+  (cd core && PK_IMAGE=/tmp/rel-<タグ>/base.img PK_TICKETS_DIR=/path/to/private-tickets go test -count=1 ./ticket/...)
 ```
 
 ## 4. アーカイブを作る
