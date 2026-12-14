@@ -33,6 +33,8 @@ jobs:
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: actionlint
         run: '"$(go env GOPATH)/bin/actionlint" -color'
+      - name: No EXIT traps
+        run: scripts/check-no-exit-trap.sh
       - name: External actions are pinned to a commit SHA
         run: |
           # ワークフロー（.yml / .yaml）と、リポジトリ内の action（action.yml / action.yaml）を調べる
@@ -242,12 +244,12 @@ jobs:
           start=$(date +%s)
           scripts/ci-ui-diagnostics.sh record "$diag" &
           recorder=$!
-          # EXIT だけにする。INT・TERM を捕まえると、キャンセルされても続きの行（ログの収集）へ進んでしまう
-          # 後片付けの失敗で、手順の終了コード（xcodebuild のもの）を書き換えない
-          trap '{ kill "$recorder"; wait "$recorder"; } 2>/dev/null || true' EXIT
           set +e
           xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelUITests -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES -resultBundlePath "$rb"
           status=$?
+          # 記録は xcodebuild の間だけ要る。EXIT の trap は macOS の /bin/bash（3.2）で失敗を 0 にするので使わない
+          # （scripts/check-no-exit-trap.sh）。後の行で止まっても、残った記録はランナーがジョブの終わりに止める
+          { kill "$recorder"; wait "$recorder"; } 2>/dev/null || true
           set -e
           if [ -d "$rb" ] && json=$(xcrun xcresulttool get test-results tests --path "$rb"); then
             # やり直すと、全部のテストが Repetition（First Run・Retry 1）を子に持つ。そのうち 1 回でも失敗したものを出す

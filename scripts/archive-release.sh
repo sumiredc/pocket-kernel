@@ -72,8 +72,10 @@ head=$(git rev-parse HEAD)
 tag=$(scripts/release-tag.sh)
 version=${tag#v}
 
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# 一時ディレクトリは build/ の下の決まった場所に置き、EXIT の trap は使わない（scripts/check-no-exit-trap.sh）
+work=$root/build/archive-release-work
+rm -rf "$work"
+mkdir -p "$work"
 echo "$sample_ids" >"$work/sample-ids"
 check_no_sample_ids "$tickets" "$tickets"
 
@@ -158,3 +160,4 @@ echo "できた: ${archive}（bundle id ${bundle_id}、タグ ${tag}、コミッ
 if [ -n "$assets_dir" ]; then
 	echo "確かめるためのアーカイブで、署名しておらず配れない"
 fi
+rm -rf "$work"

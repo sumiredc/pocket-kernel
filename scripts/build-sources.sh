@@ -27,8 +27,10 @@ tab=$(printf '\t')
 # macOS の tar が拡張属性を ._* のファイルとして入れないようにする
 COPYFILE_DISABLE=1
 export COPYFILE_DISABLE
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# 一時ディレクトリは build/ の下の決まった場所に置き、EXIT の trap は使わない（scripts/check-no-exit-trap.sh）
+work=$root/build/sources-work
+rm -rf "$work"
+mkdir -p "$work"
 
 sha256_of() {
 	if command -v sha256sum >/dev/null 2>&1; then
@@ -168,3 +170,4 @@ tar cf "$out/alpine-sources.tar" -C "$work" alpine-sources
 
 (cd "$root/core" && go run ./cmd/sources check -root "$root" -apk "$apk" \
 	-go-linux "$out/go-linux-sources.tar" -alpine "$out/alpine-sources.tar")
+rm -rf "$work"
