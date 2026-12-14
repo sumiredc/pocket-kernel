@@ -38,7 +38,8 @@ limit() {
 case "$cmd" in
 record)
   trap 'exit 0' INT TERM
-  while :; do
+  # 呼び出した手順のシェルが無くなったら終わる。キャンセルや時間切れでは、手順の後の kill まで届かないため
+  while kill -0 "$PPID" 2>/dev/null; do
     {
       echo "=== $(date +%s)"
       echo "--- sysctl"
