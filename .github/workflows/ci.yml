@@ -118,7 +118,7 @@ jobs:
       matrix:
         dir: ${{ fromJSON(needs.go-modules.outputs.dirs) }}
     # go-linux はホストの OS に頼らないエミュレーションで、同梱イメージは linux/arm64（docs/design.md 9 章）
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
