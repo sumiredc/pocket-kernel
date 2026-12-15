@@ -80,4 +80,4 @@ PK_TEAM_ID=<チーム ID> scripts/archive-release.sh --measure 128 /path/to/priv
 
 ## 5. アップロードする
 
-Xcode の Organizer（Window → Organizer）で、できたアーカイブを選び、Distribute App から App Store Connect に上げる。
+できたアーカイブを `open` で開いて、Xcode の Organizer（Window → Organizer）に取り込む。Organizer は Xcode の既定の置き場所のアーカイブしか並べないため。取り込んだアーカイブを選び、Distribute App から App Store Connect に上げる。「Manage Version and Build Number」は外す（外さないとビルド番号が書き換わり、リリースのタグと合わなくなる）。
