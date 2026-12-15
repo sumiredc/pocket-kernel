@@ -10,15 +10,15 @@
 # docs/measurements.md）。ビルド番号は <ビルド番号>.<MB> にし、出力は build/PocketKernel-<版>-<ビルド番号>-measure-<MB>.xcarchive。
 # タグ・リリース・チケットの検査は製品と同じ。
 # --assets-dir は確かめるためのもので、リリースのダウンロードとタグの検査を飛ばし、署名せず、bundle id を
-# dev.pocketkernel.app.check に替えて、名前に -not-for-distribution を付ける。このアーカイブは配れない。
+# com.sumiredc.pocketkernel.check に替えて、名前に -not-for-distribution を付ける。このアーカイブは配れない。
 # 使う道具: git・gh（リリースのダウンロード）・jq・plutil・shasum・PlistBuddy・strings・xcodegen・xcodebuild。
 # 確かめる内容は docs/design.md 2.5、手順は docs/release.md。
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 repo=sumiredc/pocket-kernel
-bundle_id_want=dev.pocketkernel.app
-check_bundle_id=dev.pocketkernel.app.check
+bundle_id_want=com.sumiredc.pocketkernel
+check_bundle_id=com.sumiredc.pocketkernel.check
 
 die() {
 	echo "archive-release: $*" >&2

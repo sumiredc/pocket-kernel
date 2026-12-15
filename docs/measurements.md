@@ -37,7 +37,7 @@ flowchart LR
 
 品質テストは 256MB で回している（`core/ticket/quality_test.go`）。256MB 以外のビルドの結果は、そのメモリでチケットが通るかを確かめたものではない。その値を採るなら、品質テストもそのメモリで回す。
 
-前提（持ち主が 1 度だけ行う）: Apple Developer Program への登録、App Store Connect でのアプリ（bundle id `dev.pocketkernel.app`）の登録、TestFlight の内部テスターに自分を入れる。
+前提（持ち主が 1 度だけ行う）: Apple Developer Program への登録、App Store Connect でのアプリ（bundle id `com.sumiredc.pocketkernel`）の登録、TestFlight の内部テスターに自分を入れる。
 
 1. 公開済みのリリースのタグのコミットで、非公開リポジトリの `scripts/archive.sh --measure <MB> <タグ>` を MB ごとに回す（品質テストを回してから、`scripts/archive-release.sh --measure <MB>` を呼ぶ。docs/release.md）。出力は `build/PocketKernel-<版>-<ビルド番号>-measure-<MB>.xcarchive`
 2. Xcode の Organizer で、小さい MB のアーカイブから「Distribute App」→「TestFlight Internal Only」で上げる。「Manage Version and Build Number」は外す（外さないとビルド番号が書き換わり、MB との対応が崩れる）。輸出規制の申告は App Store Connect の問いに答える
@@ -61,8 +61,8 @@ xcrun simctl install <UDID> build/DerivedData/Build/Products/Debug-iphonesimulat
 ```
 
 ```sh
-xcrun simctl launch <UDID> dev.pocketkernel.app -autorun
-cat "$(xcrun simctl get_app_container <UDID> dev.pocketkernel.app data)/Documents/result.txt"
+xcrun simctl launch <UDID> com.sumiredc.pocketkernel -autorun
+cat "$(xcrun simctl get_app_container <UDID> com.sumiredc.pocketkernel data)/Documents/result.txt"
 ```
 
 ## 結果
