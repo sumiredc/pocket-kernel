@@ -33,14 +33,14 @@ flowchart LR
 
 ### 実機（TestFlight）
 
-ゲストのメモリの値ごとに 1 つずつビルドを作る。ビルド番号は `<タグのビルド番号>.<MB>` で、App Store Connect は同じ版の中で前より大きい番号を求めることがあるので、**小さい MB から順に上げる**（例: `2.128` → `2.256`）。同じタグの製品のビルド（番号 `2`）は、計測のビルドより小さいので上げない。値を決めた後の製品は、さらに新しいタグで上げる。
+ゲストのメモリの値ごとに 1 つずつビルドを作る。ビルド番号は `<タグのビルド番号>.<MB>` で、App Store Connect は同じ版の中で前より大きい番号を求めることがあるので、**小さい MB から順に上げる**（例: タグ `v0.1.0-3` なら `3.128` → `3.256`）。同じタグの製品のビルド（番号 `3`）は、計測のビルドより小さいので上げない。値を決めた後の製品は、さらに新しいタグで上げる。
 
 品質テストは 256MB で回している（`core/ticket/quality_test.go`）。256MB 以外のビルドの結果は、そのメモリでチケットが通るかを確かめたものではない。その値を採るなら、品質テストもそのメモリで回す。
 
-前提（持ち主が 1 度だけ行う）: Apple Developer Program への登録、App Store Connect でのアプリ（bundle id `com.sumiredc.pocketkernel`）の登録、TestFlight の内部テスターに自分を入れる、Xcode の「Settings > Accounts」にチームの Apple ID を足す（署名の証明書とプロファイルを Xcode が作るため）。
+前提（持ち主が 1 度だけ行う）: Apple Developer Program への登録、App Store Connect でのアプリ（bundle id `com.sumiredc.pocketkernel`）の登録、TestFlight の内部テスターに自分を入れる。Xcode のアカウントの前提は[リリースの手順](release.md)の冒頭。
 
 1. 公開済みのリリースのタグのコミットで、非公開リポジトリの `scripts/archive.sh --measure <MB> <タグ>` を MB ごとに回す（品質テストを回してから、`scripts/archive-release.sh --measure <MB>` を呼ぶ。docs/release.md）。出力は非公開リポジトリの `.pocket-kernel/build/PocketKernel-<版>-<ビルド番号>-measure-<MB>.xcarchive`
-2. アーカイブを `open` で開いて Xcode の Organizer に取り込む（Organizer は Xcode の既定の置き場所のアーカイブしか並べない）。小さい MB のアーカイブから「Distribute App」→「TestFlight Internal Only」で上げる。「Manage Version and Build Number」は外す（外さないとビルド番号が書き換わり、MB との対応が崩れる）。輸出規制の申告は App Store Connect の問いに答える
+2. 小さい MB のアーカイブから、[リリースの手順](release.md)の「5. アップロードする」で上げる。行き先は「TestFlight Internal Only」。ビルド番号は MB との対応を表すので、書き換えさせない。輸出規制の申告は App Store Connect の問いに答える
 3. iPhone の自動ロックを「なし」にする（計測の画面も、計測中は自動ロックを止める）
 4. TestFlight アプリで計測のビルドを入れて起動し、「計測」を押す。終わったら右上の共有ボタンで結果の文字列を書き出す。途中で落ちたら、もう一度起動すると前回の結果が出るので、それを書き出す
 5. TestFlight アプリの「以前のビルド」で次の MB のビルドに入れ替え、4 を行う。結果の先頭のビルド番号で、どのビルドの結果かを確かめる

@@ -14,6 +14,8 @@ flowchart LR
 
 使う道具: `git`・`gh`・`jq`・`shasum`・`plutil`・`xcodegen`・Xcode（`xcodebuild`・`PlistBuddy`）・Go。
 
+前提（1 度だけ）: Xcode の「Settings > Accounts」に、チームの Apple ID を足しておく。`archive-release.sh` は署名の証明書とプロファイルを Xcode に作らせるので、アカウントが無いと `No Accounts` で止まる。
+
 ## 1. 版を上げる
 
 `app/project.yml` の `CURRENT_PROJECT_VERSION`（ビルド番号）を上げ、必要なら `MARKETING_VERSION` も変えて、PR で `main` に入れる。チケットだけを変えた製品のビルドでも、ビルド番号は上げる。

@@ -24,8 +24,6 @@ settings:
     # 埋め込むフレームワークにも同じ版を付けるため、プロジェクト全体に置く
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "3"
-    # iPhone だけ。xcodegen はターゲットごとに "1,2" を置くので、アプリと Kit ではターゲットでも上書きする
-    TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
 targets:
   # 画面のロジック。Core.xcframework にも SwiftTerm にも依存しない（偽物の CoreService でユニットテストするため）
@@ -39,7 +37,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.sumiredc.pocketkernel.kit
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
-        # アプリに埋め込むので、アプリと同じく iPhone だけ（xcodegen の既定は "1,2"）
+        # アプリに埋め込むので、アプリと同じく iPhone だけ（理由はアプリのターゲットの TARGETED_DEVICE_FAMILY）
         TARGETED_DEVICE_FAMILY: "1"
   PocketKernelKitTests:
     type: bundle.unit-test
@@ -132,10 +130,10 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel
-        # iPhone だけ。xcodegen はアプリのターゲットに "1,2" を置くので、プロジェクトの値ではなくここで上書きする
+        # iPhone だけ。xcodegen はターゲットに既定で "1,2" を置き、プロジェクト全体の値は効かないので、ターゲットに書く
         TARGETED_DEVICE_FAMILY: "1"
-        # アイコンは Sources/Assets.xcassets/AppIcon。元は Icon/AppIcon.svg で、PNG は次で作る
-        # （App Store はアルファチャンネルのあるアイコンを受け付けないので、JPEG を経由して落とす）:
+        # アイコンは app/Sources/Assets.xcassets/AppIcon。元は app/Icon/AppIcon.svg で、PNG はリポジトリの根で次を実行して作る
+        # （rsvg-convert は Homebrew の librsvg。App Store はアルファチャンネルのあるアイコンを受け付けないので、JPEG を経由して落とす）:
         #   rsvg-convert -w 1024 -h 1024 app/Icon/AppIcon.svg -o /tmp/i.png && sips -s format jpeg -s formatOptions 100 /tmp/i.png --out /tmp/i.jpg
         #   sips -s format png /tmp/i.jpg --out app/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
