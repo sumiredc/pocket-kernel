@@ -33,6 +33,7 @@ struct MeasureView: View {
                 start()
                 return
             }
+            if running { return }
             // 前回の結果を出す。jetsam で強制終了された回も、どこまで進んだかを共有できるように（実機ではファイルを Mac から読めない）
             if let file = Self.file, let text = try? String(contentsOf: file, encoding: .utf8), !text.isEmpty {
                 output = "前回の結果（「計測」を押すと消える）:\n" + text

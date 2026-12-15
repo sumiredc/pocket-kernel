@@ -33,7 +33,9 @@ flowchart LR
 
 ### 実機（TestFlight）
 
-ゲストのメモリの値ごとに 1 つずつビルドを作る。ビルド番号は `<タグのビルド番号>.<MB>` で、App Store Connect は同じ版の中で前より大きい番号を求めることがあるので、**小さい MB から順に上げる**（例: `2.128` → `2.256`）。値を決めた後の製品は、さらに新しいタグで上げる。
+ゲストのメモリの値ごとに 1 つずつビルドを作る。ビルド番号は `<タグのビルド番号>.<MB>` で、App Store Connect は同じ版の中で前より大きい番号を求めることがあるので、**小さい MB から順に上げる**（例: `2.128` → `2.256`）。同じタグの製品のビルド（番号 `2`）は、計測のビルドより小さいので上げない。値を決めた後の製品は、さらに新しいタグで上げる。
+
+品質テストは 256MB で回している（`core/ticket/quality_test.go`）。256MB 以外のビルドの結果は、そのメモリでチケットが通るかを確かめたものではない。その値を採るなら、品質テストもそのメモリで回す。
 
 前提（持ち主が 1 度だけ行う）: Apple Developer Program への登録、App Store Connect でのアプリ（bundle id `dev.pocketkernel.app`）の登録、TestFlight の内部テスターに自分を入れる。
 
@@ -54,6 +56,8 @@ Debug ビルドで起動引数 `-measure` を付けると計測の画面が出�
 scripts/build-image.sh
 PK_GUEST_MEMORY_MB=256 scripts/build-xcframework.sh
 scripts/gen-xcodeproj.sh
+xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+xcrun simctl install <UDID> build/DerivedData/Build/Products/Debug-iphonesimulator/PocketKernel.app
 ```
 
 ```sh

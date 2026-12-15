@@ -19,7 +19,7 @@ struct PocketKernelApp: App {
     }
 }
 
-/// 起動引数。Debug ビルドだけで効く。Measure の構成では、起動引数が無くても計測の画面を出す。
+/// 起動引数。Debug ビルドで効く（`-autorun` は Measure の構成の計測の画面でも効く）。Measure の構成では、起動引数が無くても計測の画面を出す。
 enum LaunchOptions {
     static var stateURL: URL {
         #if DEBUG

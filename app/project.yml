@@ -1,6 +1,6 @@
 # Xcode プロジェクトの正。scripts/gen-xcodeproj.sh で PocketKernel.xcodeproj を作る（.xcodeproj はリポジトリに入れない）。
 # 前提: scripts/build-image.sh で build/base.img、scripts/build-xcframework.sh で build/Core.xcframework を作っておく。
-# Release では scripts/build-licenses.sh で build/licenses.json も作っておく（Debug では無くてもよい）。
+# Release と Measure では scripts/build-licenses.sh で build/licenses.json も作っておく（Debug では無くてもよい）。
 name: PocketKernel
 options:
   bundleIdPrefix: dev.pocketkernel

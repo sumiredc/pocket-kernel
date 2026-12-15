@@ -11,7 +11,7 @@
 # タグ・リリース・チケットの検査は製品と同じ。
 # --assets-dir は確かめるためのもので、リリースのダウンロードとタグの検査を飛ばし、署名せず、bundle id を
 # dev.pocketkernel.app.check に替えて、名前に -not-for-distribution を付ける。このアーカイブは配れない。
-# 使う道具: git・gh（リリースのダウンロード）・jq・plutil・shasum・PlistBuddy・xcodegen・xcodebuild。
+# 使う道具: git・gh（リリースのダウンロード）・jq・plutil・shasum・PlistBuddy・strings・xcodegen・xcodebuild。
 # 確かめる内容は docs/design.md 2.5、手順は docs/release.md。
 set -eu
 
@@ -31,13 +31,13 @@ while [ $# -gt 1 ]; do
 	case $1 in
 	--assets-dir)
 		[ -z "$assets_dir" ] || die "--assets-dir を 2 回渡している"
-		[ $# -ge 3 ] || die "--assets-dir にディレクトリを渡す"
+		[ $# -ge 3 ] || die "--assets-dir にディレクトリと、チケットのディレクトリを渡す"
 		assets_dir=$(cd "$2" && pwd)
 		shift 2
 		;;
 	--measure)
 		[ -z "$measure_mb" ] || die "--measure を 2 回渡している"
-		[ $# -ge 3 ] || die "--measure にゲストのメモリ（MiB）を渡す"
+		[ $# -ge 3 ] || die "--measure にゲストのメモリ（MiB）と、チケットのディレクトリを渡す"
 		case $2 in
 		'' | *[!0-9]* | 0*) die "--measure の値 $2 は正の整数（MiB）ではない" ;;
 		esac
@@ -191,8 +191,10 @@ fi
 [ "$bundle_id" = "$bundle_id_want" ] || die "bundle id が ${bundle_id} で、${bundle_id_want} のはず"
 got_build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
 [ "$got_build" = "$build_number" ] || die "ビルド番号が ${got_build} で、${build_number} のはず"
-# 計測の画面は Measure にだけ入る。Swift の型の名前は実行ファイルに残る（.github/workflows/ci.yml と同じ検査）
-if strings "$app/PocketKernel" | grep -q MeasureView; then
+# 計測の画面は Measure にだけ入る。Swift の型の名前は実行ファイルに残る（.github/workflows/ci.yml と同じ名前で探す）
+[ -f "$app/PocketKernel" ] || die "$app/PocketKernel が無い"
+names=$(strings "$app/PocketKernel") || die "$app/PocketKernel の文字列を読めない"
+if printf '%s\n' "$names" | grep -qE 'MeasureView|Measurement|TerminalBuffer'; then
 	[ -n "$measure_mb" ] || die "製品のアーカイブに計測の画面のコードがある"
 else
 	[ -z "$measure_mb" ] || die "計測のアーカイブに計測の画面のコードが無い"
