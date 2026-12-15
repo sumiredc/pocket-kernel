@@ -206,6 +206,7 @@ flowchart LR
   - 作る前: 作業ツリーに変更が無い。HEAD がタグ `v<版>-<ビルド番号>` を指し、そのリリースが公開済み。ダウンロードした `base.img`・`licenses.json`・`release-info.json` が `SHA256SUMS` と合い、`release-info.json` のコミットが HEAD と同じ。渡したチケットに `tickets-sample/` の id が無い。シェルに `PK_GUEST_MEMORY_MB`・`PK_BUNDLE_ID_SUFFIX` が無い（製品のメモリ上限と bundle id を黙って変えるため）
   - 作るとき: Go は `licenses.json` の `go-runtime` と同じ版を `GOTOOLCHAIN` で使う（手元の Go の版が、一覧に書いた版とずれないように）
   - 作った後: アプリの `base.img`・`licenses.json` がリリースのものと同じ。`Tickets/` が渡したディレクトリと `diff -r` で一致し、`tickets-sample/` の id を含まない。bundle id が `dev.pocketkernel.app`
+  - `--measure <MB>` は、計測の画面を入れた構成 `Measure` で、ゲストのメモリを `<MB>` にしたアーカイブを作る（TestFlight で実機の数字を取るため。[実測値](measurements.md)の「計測の手順」）。MB はスクリプトの中で `PK_GUEST_MEMORY_MB` に設定し、シェルの変数で止める検査は残す。ビルド番号は `<ビルド番号>.<MB>` にし、メモリの値ごとのビルドが同じ版の中で重ならないようにする。作った後に、ビルド番号と、実行ファイルに計測の画面があることを確かめる（製品のアーカイブでは、無いことを確かめる）
   - `--assets-dir <dir>` は確かめるためのもので、リリースの代わりに dry-run の成果物を使う。リリースのダウンロードとタグの検査だけを飛ばし、署名せず（`CODE_SIGNING_ALLOWED=NO`。`PK_TEAM_ID` があれば止まる）、bundle id を `dev.pocketkernel.app.check` に替え、出力の名前に `-not-for-distribution` を付ける。App Store Connect にこの bundle id のアプリは無いので、Organizer で署名し直しても上げられない
 
 ---
@@ -478,9 +479,10 @@ flowchart LR
 - Swift のランタイムは iOS に入っていてアプリに同梱しないので、一覧に入れない
 - チケットのデータは一覧に入れない。アプリのコードとは別のライセンスにする方針のため（2.5）
 - CI では、イメージのジョブが毎回 `licenses.json` を作り、Alpine の件数を `apk-installed` の `P:` の行数と突き合わせ、成果物にする。iOS のジョブはそれを受け取ってからビルドとテストをする
-- **アプリへの同梱:** `project.yml` の `postCompileScripts` で `build/licenses.json` を同梱リソースにコピーする。無いとき、Release の構成ではビルドを止め（一覧の無いアプリを配らない）、Debug では通して、画面に作り方を出す
+- **アプリへの同梱:** `project.yml` の `postCompileScripts` で `build/licenses.json` を同梱リソースにコピーする。無いとき、Release と Measure の構成ではビルドを止め（一覧の無いアプリを配らない）、Debug では通して、画面に作り方を出す
 - **ライセンスの画面:** チケットの一覧のツールバーから開く。分類ごとの一覧 → 1 件でライセンス文とソースの入手先
 - **リリースの URL:** `https://github.com/sumiredc/pocket-kernel/releases/tag/v<CFBundleShortVersionString>-<CFBundleVersion>` を、アプリが自分の版から組み立てる。TestFlight では同じ版のままビルド番号だけを上げて配れるので、版だけのタグでは別のバイナリが同じタグを指してしまうため。版は `project.yml` のプロジェクト全体の `MARKETING_VERSION` と `CURRENT_PROJECT_VERSION`
+- **計測のビルドは例外:** `Measure` の構成のビルド（`--measure`）は、ビルド番号が `<ビルド番号>.<MB>` で、タグと一致しない。計測の画面だけを出し、ライセンスの画面は出さないので、存在しないタグのリンクは出ない。`licenses.json` は同梱する。バイナリはタグのコミットのソースから、構成とゲストのメモリの値だけを変えて作るもので、ソースはそのタグのリリースにある。配る先は TestFlight の内部テスターだけ
 
 ```sh
 scripts/build-image.sh && scripts/build-licenses.sh

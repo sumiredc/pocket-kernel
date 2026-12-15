@@ -72,6 +72,12 @@ PK_TEAM_ID=<チーム ID> scripts/archive-release.sh /path/to/private-tickets
 scripts/archive-release.sh --assets-dir /tmp/rel /path/to/tickets
 ```
 
+実機の計測（TestFlight の内部テスター）のためのアーカイブは `--measure <MB>` を足して作る。出力は `build/PocketKernel-<版>-<ビルド番号>-measure-<MB>.xcarchive` で、上げる順と入れ方は[実測値](measurements.md)の「計測の手順」。
+
+```sh
+PK_TEAM_ID=<チーム ID> scripts/archive-release.sh --measure 128 /path/to/private-tickets
+```
+
 ## 5. アップロードする
 
 Xcode の Organizer（Window → Organizer）で、できたアーカイブを選び、Distribute App から App Store Connect に上げる。

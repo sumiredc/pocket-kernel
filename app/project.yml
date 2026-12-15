@@ -6,6 +6,12 @@ options:
   bundleIdPrefix: dev.pocketkernel
   deploymentTarget:
     iOS: "26.0"
+# Measure は Release を元にし、計測の画面を入れて TestFlight で実機の数字を取るための構成（docs/measurements.md）。
+# 製品の Release には計測の画面を入れない（CI が確かめる）
+configs:
+  Debug: debug
+  Release: release
+  Measure: release
 packages:
   # 版を固定する。依存の版は app/Package.resolved で固定する（scripts/gen-xcodeproj.sh が生成したプロジェクトへ写す）
   SwiftTerm:
@@ -101,7 +107,7 @@ targets:
           fi
           echo "Tickets/ に $src から $n 件を入れた"
         basedOnDependencyAnalysis: false
-      # ライセンスの一覧（scripts/build-licenses.sh が作る）。Release では無ければ止め、一覧の無いアプリを配らない。
+      # ライセンスの一覧（scripts/build-licenses.sh が作る）。Release と Measure では無ければ止め、一覧の無いアプリを配らない。
       # Debug では無くても通し、画面に作り方を出す（docs/design.md 10 章）
       - name: Copy licenses
         script: |
@@ -111,7 +117,7 @@ targets:
           mkdir -p "$(dirname "$dst")"
           if [ -f "$src" ]; then
             cp "$src" "$dst"
-          elif [ "$CONFIGURATION" = Release ]; then
+          elif [ "$CONFIGURATION" != Debug ]; then
             echo "error: build/licenses.json が無い。scripts/build-image.sh と scripts/build-licenses.sh で作る"
             exit 1
           fi
@@ -129,6 +135,9 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # Core.xcframework に x86_64 のシミュレータの slice は無い（scripts/build-xcframework.sh）
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+      configs:
+        Measure:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) MEASURE
 schemes:
   PocketKernel:
     build:

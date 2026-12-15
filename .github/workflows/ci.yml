@@ -198,7 +198,7 @@ jobs:
       # Swift Package の依存の版は app/Package.resolved が正。生成したプロジェクトへ写す
       - name: Generate Xcode project
         run: scripts/gen-xcodeproj.sh
-      # Debug は計測の画面のコードを、Release は製品の画面をビルドする。どちらかだけだと、もう一方の壊れに気づけない
+      # Debug は計測の画面のコードを、Release は製品の画面をビルドする。どちらかだけだと、もう一方の壊れに気づけない（Measure は下）
       # -onlyUsePackageVersionsFromResolvedFile: app/Package.resolved の版だけを使う。
       # -skipPackagePluginValidation: SwiftTerm のビルド時のプラグイン（git で版を読む）を、信頼の操作なしで動かす
       - name: Build app (Debug)
@@ -208,6 +208,14 @@ jobs:
         run: diff -r tickets-sample build/DerivedData/Build/Products/Debug-iphonesimulator/PocketKernel.app/Tickets
       - name: Build app (Release)
         run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Release -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
+      # Measure は TestFlight で実機の数字を取るための構成（docs/measurements.md）。構成やコンパイル条件の書き間違いで、
+      # 計測の画面の無いビルドを上げないよう、計測の画面が入っていることを確かめる
+      - name: Build app (Measure)
+        run: |
+          xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Measure -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
+          bin=build/DerivedData/Build/Products/Measure-iphonesimulator/PocketKernel.app/PocketKernel
+          test -f "$bin" || { echo "::error::$bin が無い"; exit 1; }
+          strings "$bin" | grep -q 'MeasureView' || { echo "::error::Measure の実行ファイルに計測の画面のコードが無い"; exit 1; }
       # 端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ
       - name: Pick simulator
         id: sim
@@ -279,7 +287,7 @@ jobs:
           name: ui-tests-diagnostics
           path: build/ui-tests-diagnostics
           retention-days: 7
-      # 計測の画面は Debug ビルドにだけ入れる。Swift の型の名前はリフレクションのメタデータに残るので、Release の実行ファイルにあれば入っている
+      # 計測の画面は Debug と Measure の構成にだけ入れる。Swift の型の名前はリフレクションのメタデータに残るので、Release の実行ファイルにあれば入っている
       - name: Release has no measurement code
         run: |
           bin=build/DerivedData/Build/Products/Release-iphonesimulator/PocketKernel.app/PocketKernel

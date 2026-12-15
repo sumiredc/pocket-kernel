@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || MEASURE
 import Core
 import Foundation
 
@@ -23,6 +23,9 @@ final class Measurement {
 
     // メインスレッド以外から呼ぶ（Core の呼び出しは完了まで戻らない。docs/design.md 3 章）
     func run() -> String {
+        // どのビルド（ゲストのメモリの値）の結果かを、結果だけで分かるようにする（docs/measurements.md）
+        let info = Bundle.main.infoDictionary
+        emit("build: \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))")
         emit(Memory.device())
         emit(String(format: "before: phys_footprint=%.0fMB available=%.0fMB", Memory.footprintMB(), Memory.availableMB()))
         let sampler = Memory.Sampler()

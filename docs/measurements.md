@@ -5,7 +5,7 @@
 
 ## 測るもの
 
-計測の画面は、見本のチケット 3 件それぞれについて、seed 1〜5 で次の順に `Core` を呼び、時間の中央値と最大、メモリを出す。seed ごとの値も 1 行ずつ出す。
+計測の画面は、アプリに同梱したチケットそれぞれ（シミュレータでは見本のチケット、実機では製品のチケット）について、seed 1〜5 で次の順に `Core` を呼び、時間の中央値と最大、メモリを出す。seed ごとの値も 1 行ずつ出す。
 
 ```mermaid
 flowchart LR
@@ -24,31 +24,37 @@ flowchart LR
 - 修復後（`resolved`）の採点は測らない。修復には variant と正解が要り、Swift はそれを知ってはならないため（設計 1 章）。修復後の `verify.sh` の時間は、下の「品質テストでの `verify.sh` の時間」から見積もる
 - 選ぶ原因は、`SessionView` の選択肢の先頭にする。環境が直っていないので、原因が合っていても `rejected` になる
 - `Report`・`Reset`・`GiveUp` に含まれる履歴の回収は、ほとんどコマンドを打っていないときの値。利用者が多く打った後は長くなるので、タイムアウトはその分の余裕を見て決める
-- 結果は 1 行ごとに `Documents/result.txt` に追記する。強制終了されたときも、どこまで進んだかが残る。エラーの行には、チケット・seed・操作が出る
+- 結果の先頭に、版とビルド番号（`build: 0.1.0 (2.128)` のように）を出す。計測のビルド番号の後ろはゲストのメモリ（MiB）
+- 結果は 1 行ごとに `Documents/result.txt` に追記する。強制終了されたときも、どこまで進んだかが残る。エラーの行には、チケット・seed・操作が出る。次に起動したとき、計測の画面は前回の結果を出し、共有ボタンで書き出せる（「計測」を押すと消える）
 
 ## 計測の手順
 
-実機に Xcode から直接入れて測る手順。計測の画面は Debug ビルドで起動引数 `-measure` を付けたときだけ、製品の画面の代わりに出る。そのときは製品の `Core` を作らないので、VM が同時に 2 台動くことはない。シミュレータでは、下の起動引数 `-autorun` で自動で動かせる。
+実機では、計測の画面を入れた構成 `Measure` のアーカイブを TestFlight（内部テスター）で入れて測る。`Measure` は Release を元にした構成で、起動すると製品の画面の代わりに計測の画面が出る。製品の `Core` を作らないので、VM が同時に 2 台動くことはない。製品の Release には計測の画面が入らない（CI とアーカイブのスクリプトが確かめる）。
 
-必要なもの: Go 1.26 以上、Docker、Xcode、xcodegen、iPhone と USB ケーブル。
+### 実機（TestFlight）
+
+ゲストのメモリの値ごとに 1 つずつビルドを作る。ビルド番号は `<タグのビルド番号>.<MB>` で、App Store Connect は同じ版の中で前より大きい番号を求めることがあるので、**小さい MB から順に上げる**（例: `2.128` → `2.256`）。値を決めた後の製品は、さらに新しいタグで上げる。
+
+前提（持ち主が 1 度だけ行う）: Apple Developer Program への登録、App Store Connect でのアプリ（bundle id `dev.pocketkernel.app`）の登録、TestFlight の内部テスターに自分を入れる。
+
+1. 公開済みのリリースのタグのコミットで、非公開リポジトリの `scripts/archive.sh --measure <MB> <タグ>` を MB ごとに回す（品質テストを回してから、`scripts/archive-release.sh --measure <MB>` を呼ぶ。docs/release.md）。出力は `build/PocketKernel-<版>-<ビルド番号>-measure-<MB>.xcarchive`
+2. Xcode の Organizer で、小さい MB のアーカイブから「Distribute App」→「TestFlight Internal Only」で上げる。「Manage Version and Build Number」は外す（外さないとビルド番号が書き換わり、MB との対応が崩れる）。輸出規制の申告は App Store Connect の問いに答える
+3. iPhone の自動ロックを「なし」にする（計測の画面も、計測中は自動ロックを止める）
+4. TestFlight アプリで計測のビルドを入れて起動し、「計測」を押す。終わったら右上の共有ボタンで結果の文字列を書き出す。途中で落ちたら、もう一度起動すると前回の結果が出るので、それを書き出す
+5. TestFlight アプリの「以前のビルド」で次の MB のビルドに入れ替え、4 を行う。結果の先頭のビルド番号で、どのビルドの結果かを確かめる
+6. 強制終了されたかは、「設定 > プライバシーとセキュリティ > 解析と改善 > 解析データ」の `JetsamEvent-*.ips` で確かめる
+
+VM の起動が仮想アドレス空間の不足で失敗する場合は、エンタイトルメント Extended Virtual Addressing を足して、新しいリリースから作り直す。
+
+### シミュレータ
+
+Debug ビルドで起動引数 `-measure` を付けると計測の画面が出て、`-autorun`（`-measure` を含む）を付けると計測が自動で始まる。結果はアプリの `Documents/result.txt` にも書かれる。
 
 ```sh
 scripts/build-image.sh
 PK_GUEST_MEMORY_MB=256 scripts/build-xcframework.sh
 scripts/gen-xcodeproj.sh
-open app/PocketKernel.xcodeproj
 ```
-
-1. iPhone の自動ロックを「なし」にしておく（計測の画面も、計測中は自動ロックを止める）
-2. Xcode で、ターゲット PocketKernel の Signing & Capabilities で Team を選ぶ
-3. Product → Scheme → Edit Scheme の Run → Arguments で、起動引数に `-measure` を足す
-4. iPhone を Mac につなぎ、実行先に選ぶ。スキームの構成は Debug のまま Run する
-5. 計測の画面の「計測」を押す。終わったら右上の共有ボタンで結果の文字列を書き出す
-6. `PK_GUEST_MEMORY_MB=128 scripts/build-xcframework.sh` で作り直し、4〜5 をもう一度行う
-
-VM の起動が仮想アドレス空間の不足で失敗する場合は、Signing & Capabilities で Extended Virtual Addressing を足して試す。
-
-シミュレータでは、起動引数 `-autorun`（`-measure` を含む）で計測の画面が出て計測が自動で始まり、結果がアプリの `Documents/result.txt` にも書かれる。
 
 ```sh
 xcrun simctl launch <UDID> dev.pocketkernel.app -autorun
@@ -59,7 +65,7 @@ cat "$(xcrun simctl get_app_container <UDID> dev.pocketkernel.app data)/Document
 
 ### iPhone SE（第 3 世代、実機）
 
-未計測。アプリの完成後に TestFlight で測る（PRD 10 章の Phase 5）。TestFlight に上げる Release ビルドには計測の画面が入らないので、測り方はそのときに決める。
+未計測。上の「実機（TestFlight）」の手順で測る（PRD 10 章の Phase 5）。
 
 ### シミュレータ（参考値）
 
