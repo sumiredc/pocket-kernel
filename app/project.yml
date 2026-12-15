@@ -1,11 +1,17 @@
 # Xcode プロジェクトの正。scripts/gen-xcodeproj.sh で PocketKernel.xcodeproj を作る（.xcodeproj はリポジトリに入れない）。
 # 前提: scripts/build-image.sh で build/base.img、scripts/build-xcframework.sh で build/Core.xcframework を作っておく。
-# Release では scripts/build-licenses.sh で build/licenses.json も作っておく（Debug では無くてもよい）。
+# Release と Measure では scripts/build-licenses.sh で build/licenses.json も作っておく（Debug では無くてもよい）。
 name: PocketKernel
 options:
-  bundleIdPrefix: dev.pocketkernel
+  bundleIdPrefix: com.sumiredc.pocketkernel
   deploymentTarget:
     iOS: "26.0"
+# Measure は Release を元にし、計測の画面を入れて TestFlight で実機の数字を取るための構成（docs/measurements.md）。
+# 製品の Release には計測の画面を入れない（CI が確かめる）
+configs:
+  Debug: debug
+  Release: release
+  Measure: release
 packages:
   # 版を固定する。依存の版は app/Package.resolved で固定する（scripts/gen-xcodeproj.sh が生成したプロジェクトへ写す）
   SwiftTerm:
@@ -29,7 +35,7 @@ targets:
       - Kit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.kit
+        PRODUCT_BUNDLE_IDENTIFIER: com.sumiredc.pocketkernel.kit
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
   PocketKernelKitTests:
@@ -41,7 +47,7 @@ targets:
       - target: PocketKernelKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.kit.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.sumiredc.pocketkernel.kit.tests
         GENERATE_INFOPLIST_FILE: YES
   PocketKernelUITests:
     type: bundle.ui-testing
@@ -52,7 +58,7 @@ targets:
       - target: PocketKernel
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.sumiredc.pocketkernel.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: PocketKernel
   PocketKernel:
@@ -101,7 +107,7 @@ targets:
           fi
           echo "Tickets/ に $src から $n 件を入れた"
         basedOnDependencyAnalysis: false
-      # ライセンスの一覧（scripts/build-licenses.sh が作る）。Release では無ければ止め、一覧の無いアプリを配らない。
+      # ライセンスの一覧（scripts/build-licenses.sh が作る）。Release と Measure では無ければ止め、一覧の無いアプリを配らない。
       # Debug では無くても通し、画面に作り方を出す（docs/design.md 10 章）
       - name: Copy licenses
         script: |
@@ -111,7 +117,7 @@ targets:
           mkdir -p "$(dirname "$dst")"
           if [ -f "$src" ]; then
             cp "$src" "$dst"
-          elif [ "$CONFIGURATION" = Release ]; then
+          elif [ "$CONFIGURATION" != Debug ]; then
             echo "error: build/licenses.json が無い。scripts/build-image.sh と scripts/build-licenses.sh で作る"
             exit 1
           fi
@@ -119,7 +125,7 @@ targets:
     settings:
       base:
         # PK_BUNDLE_ID_SUFFIX は scripts/archive-release.sh --assets-dir が .check を渡す（配れない確認用のアーカイブ）
-        PRODUCT_BUNDLE_IDENTIFIER: dev.pocketkernel.app$(PK_BUNDLE_ID_SUFFIX)
+        PRODUCT_BUNDLE_IDENTIFIER: com.sumiredc.pocketkernel$(PK_BUNDLE_ID_SUFFIX)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel
@@ -129,6 +135,9 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # Core.xcframework に x86_64 のシミュレータの slice は無い（scripts/build-xcframework.sh）
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+      configs:
+        Measure:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) MEASURE
 schemes:
   PocketKernel:
     build:

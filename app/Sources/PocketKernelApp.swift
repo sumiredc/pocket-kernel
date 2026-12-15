@@ -11,7 +11,7 @@ struct PocketKernelApp: App {
             if let model {
                 RootView(model: model)
             } else {
-                #if DEBUG
+                #if DEBUG || MEASURE
                 MeasureView()
                 #endif
             }
@@ -19,7 +19,7 @@ struct PocketKernelApp: App {
     }
 }
 
-/// 起動引数。Debug ビルドだけで効く。
+/// 起動引数。Debug ビルドで効く（`-autorun` は Measure の構成の計測の画面でも効く）。Measure の構成では、起動引数が無くても計測の画面を出す。
 enum LaunchOptions {
     static var stateURL: URL {
         #if DEBUG
@@ -36,7 +36,10 @@ enum LaunchOptions {
     }
 
     static var measure: Bool {
-        #if DEBUG
+        #if MEASURE
+        // TestFlight で入れたアプリには起動引数を渡せないため（docs/measurements.md）
+        return true
+        #elseif DEBUG
         let args = ProcessInfo.processInfo.arguments
         return args.contains("-measure") || args.contains("-autorun")
         #else

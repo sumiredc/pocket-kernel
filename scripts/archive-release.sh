@@ -2,20 +2,23 @@
 # 製品のアプリのアーカイブを、公開済みのリリースの base.img と licenses.json で作る（docs/design.md 2.5・10 章、手順は docs/release.md）。
 # App Store Connect へのアップロードは、できたアーカイブを Xcode の Organizer で人が行う。
 #
-#   PK_TEAM_ID=<チーム ID> scripts/archive-release.sh <製品のチケットのディレクトリ>
-#   scripts/archive-release.sh --assets-dir <dry-run の成果物を展開したディレクトリ> <チケットのディレクトリ>
+#   PK_TEAM_ID=<チーム ID> scripts/archive-release.sh [--measure <MB>] <製品のチケットのディレクトリ>
+#   scripts/archive-release.sh --assets-dir <dry-run の成果物を展開したディレクトリ> [--measure <MB>] <チケットのディレクトリ>
 #
 # 出力は build/PocketKernel-<版>-<ビルド番号>.xcarchive。HEAD がタグ v<版>-<ビルド番号> を指し、作業ツリーに変更が無いこと。
+# --measure は、計測の画面を入れた構成 Measure で、ゲストのメモリを <MB> にしたアーカイブを作る（TestFlight で実機の数字を取る。
+# docs/measurements.md）。ビルド番号は <ビルド番号>.<MB> にし、出力は build/PocketKernel-<版>-<ビルド番号>-measure-<MB>.xcarchive。
+# タグ・リリース・チケットの検査は製品と同じ。
 # --assets-dir は確かめるためのもので、リリースのダウンロードとタグの検査を飛ばし、署名せず、bundle id を
-# dev.pocketkernel.app.check に替えて、名前に -not-for-distribution を付ける。このアーカイブは配れない。
-# 使う道具: git・gh（リリースのダウンロード）・jq・plutil・shasum・PlistBuddy・xcodegen・xcodebuild。
+# com.sumiredc.pocketkernel.check に替えて、名前に -not-for-distribution を付ける。このアーカイブは配れない。
+# 使う道具: git・gh（リリースのダウンロード）・jq・plutil・shasum・PlistBuddy・strings・xcodegen・xcodebuild。
 # 確かめる内容は docs/design.md 2.5、手順は docs/release.md。
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 repo=sumiredc/pocket-kernel
-bundle_id_want=dev.pocketkernel.app
-check_bundle_id=dev.pocketkernel.app.check
+bundle_id_want=com.sumiredc.pocketkernel
+check_bundle_id=com.sumiredc.pocketkernel.check
 
 die() {
 	echo "archive-release: $*" >&2
@@ -23,20 +26,36 @@ die() {
 }
 
 assets_dir=""
-if [ "${1:-}" = --assets-dir ]; then
-	[ $# -ge 2 ] || die "--assets-dir にディレクトリを渡す"
-	assets_dir=$(cd "$2" && pwd)
-	shift 2
-fi
+measure_mb=""
+while [ $# -gt 1 ]; do
+	case $1 in
+	--assets-dir)
+		[ -z "$assets_dir" ] || die "--assets-dir を 2 回渡している"
+		[ $# -ge 3 ] || die "--assets-dir にディレクトリと、チケットのディレクトリを渡す"
+		assets_dir=$(cd "$2" && pwd)
+		shift 2
+		;;
+	--measure)
+		[ -z "$measure_mb" ] || die "--measure を 2 回渡している"
+		[ $# -ge 3 ] || die "--measure にゲストのメモリ（MiB）と、チケットのディレクトリを渡す"
+		case $2 in
+		'' | *[!0-9]* | 0*) die "--measure の値 $2 は正の整数（MiB）ではない" ;;
+		esac
+		measure_mb=$2
+		shift 2
+		;;
+	*) break ;;
+	esac
+done
 [ $# -eq 1 ] || {
-	echo "使い方: PK_TEAM_ID=<チーム ID> $0 <チケットのディレクトリ>" >&2
-	echo "        $0 --assets-dir <ディレクトリ> <チケットのディレクトリ>" >&2
+	echo "使い方: PK_TEAM_ID=<チーム ID> $0 [--measure <MB>] <チケットのディレクトリ>" >&2
+	echo "        $0 --assets-dir <ディレクトリ> [--measure <MB>] <チケットのディレクトリ>" >&2
 	exit 2
 }
 [ -d "$1" ] || die "チケットのディレクトリが無い: $1"
 tickets=$(cd "$1" && pwd)
 
-# 製品のメモリ上限を黙って変えないため（scripts/build-xcframework.sh が読む）
+# 製品のメモリ上限を黙って変えないため（scripts/build-xcframework.sh が読む）。計測では --measure で渡し、下で設定する
 if [ -n "${PK_GUEST_MEMORY_MB+x}" ]; then
 	die "シェルに PK_GUEST_MEMORY_MB が残っている。unset してから回す"
 fi
@@ -79,9 +98,19 @@ mkdir -p "$work"
 echo "$sample_ids" >"$work/sample-ids"
 check_no_sample_ids "$tickets" "$tickets"
 
+# 構成とビルド番号。計測のビルド番号は、同じ版の中で製品と重ならず、メモリの値ごとに分かれる（docs/measurements.md）
+if [ -n "$measure_mb" ]; then
+	config=Measure
+	name=$version-measure-$measure_mb
+	build_number=${version##*-}.$measure_mb
+else
+	config=Release
+	name=$version
+	build_number=${version##*-}
+fi
 if [ -n "$assets_dir" ]; then
 	assets=$assets_dir
-	archive=$root/build/PocketKernel-$version-not-for-distribution.xcarchive
+	archive=$root/build/PocketKernel-$name-not-for-distribution.xcarchive
 else
 	tag_commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "タグ $tag が無い"
 	[ "$tag_commit" = "$head" ] || die "HEAD（${head}）がタグ ${tag}（${tag_commit}）を指していない"
@@ -89,7 +118,7 @@ else
 	[ "$draft" = false ] || die "タグ $tag のリリースが公開されていない（draft）"
 	assets=$work/assets
 	gh release download "$tag" -R "$repo" -D "$assets" -p SHA256SUMS -p release-info.json -p base.img -p licenses.json
-	archive=$root/build/PocketKernel-$version.xcarchive
+	archive=$root/build/PocketKernel-$name.xcarchive
 fi
 
 # 添付の欠けと破損を確かめ、リリースが HEAD から作られたことを確かめる
@@ -125,14 +154,18 @@ GOTOOLCHAIN=$go_version
 export GOTOOLCHAIN
 echo "Go: $GOTOOLCHAIN"
 
-scripts/build-xcframework.sh
+if [ -n "$measure_mb" ]; then
+	PK_GUEST_MEMORY_MB=$measure_mb scripts/build-xcframework.sh
+else
+	scripts/build-xcframework.sh
+fi
 scripts/gen-xcodeproj.sh
 
 rm -rf "$archive"
-set -- -project app/PocketKernel.xcodeproj -scheme PocketKernel -configuration Release \
+set -- -project app/PocketKernel.xcodeproj -scheme PocketKernel -configuration "$config" \
 	-destination 'generic/platform=iOS' -archivePath "$archive" -derivedDataPath build/DerivedData-archive \
 	-onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation \
-	PK_TICKETS_SRC="$tickets"
+	PK_TICKETS_SRC="$tickets" CURRENT_PROJECT_VERSION="$build_number"
 if [ -n "$assets_dir" ]; then
 	set -- "$@" CODE_SIGNING_ALLOWED=NO PK_BUNDLE_ID_SUFFIX=.check
 else
@@ -156,7 +189,17 @@ if [ -n "$assets_dir" ]; then
 	[ ! -e "$app/embedded.mobileprovision" ] || die "署名しないはずが embedded.mobileprovision がある"
 fi
 [ "$bundle_id" = "$bundle_id_want" ] || die "bundle id が ${bundle_id} で、${bundle_id_want} のはず"
-echo "できた: ${archive}（bundle id ${bundle_id}、タグ ${tag}、コミット ${head}）"
+got_build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
+[ "$got_build" = "$build_number" ] || die "ビルド番号が ${got_build} で、${build_number} のはず"
+# 計測の画面は Measure にだけ入る。Swift の型の名前は実行ファイルに残る（.github/workflows/ci.yml と同じ名前で探す）
+[ -f "$app/PocketKernel" ] || die "$app/PocketKernel が無い"
+names=$(strings "$app/PocketKernel") || die "$app/PocketKernel の文字列を読めない"
+if printf '%s\n' "$names" | grep -qE 'MeasureView|Measurement|TerminalBuffer'; then
+	[ -n "$measure_mb" ] || die "製品のアーカイブに計測の画面のコードがある"
+else
+	[ -z "$measure_mb" ] || die "計測のアーカイブに計測の画面のコードが無い"
+fi
+echo "できた: ${archive}（bundle id ${bundle_id}、構成 ${config}、ビルド番号 ${build_number}、タグ ${tag}、コミット ${head}）"
 if [ -n "$assets_dir" ]; then
 	echo "確かめるためのアーカイブで、署名しておらず配れない"
 fi

@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || MEASURE
 import Foundation
 import UIKit
 
