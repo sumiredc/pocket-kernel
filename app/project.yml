@@ -132,8 +132,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel
         # iPhone だけ。xcodegen はターゲットに既定で "1,2" を置き、プロジェクト全体の値は効かないので、ターゲットに書く
         TARGETED_DEVICE_FAMILY: "1"
-        # go-linux（wasm2go）は VM 1 台ごとに約 8 GiB の仮想アドレス空間を予約する。iOS の既定の上限では iPhone SE（第 3 世代）で
-        # 予約が通らなかったので、上限を広げるエンタイトルメントを付ける（docs/measurements.md）。App ID にも同じ Capability が要る（docs/release.md）
+        # 仮想アドレス空間の上限を広げる（理由は docs/measurements.md の「実機（TestFlight）」。App ID にも同じ Capability が要る: docs/release.md）
         CODE_SIGN_ENTITLEMENTS: PocketKernel.entitlements
         # アイコンは app/Sources/Assets.xcassets/AppIcon。元は app/Icon/AppIcon.svg で、PNG はリポジトリの根で次を実行して作る
         # （rsvg-convert は Homebrew の librsvg。App Store はアルファチャンネルのあるアイコンを受け付けないので、JPEG を経由して落とす）:

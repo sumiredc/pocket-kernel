@@ -190,9 +190,9 @@ if [ -n "$assets_dir" ]; then
 fi
 [ "$bundle_id" = "$bundle_id_want" ] || die "bundle id が ${bundle_id} で、${bundle_id_want} のはず"
 # 仮想アドレス空間を広げるエンタイトルメントが署名に入っていること。無いと実機で VM のメモリを予約できない（app/project.yml）。
-# App ID に Capability が無いと、自動署名がエンタイトルメントを落とすことがあるので、できたものを見る
+# App ID に Capability が無いときにどう失敗するか（署名で止まるか、入らないか）は確かめていないので、できたものを見る
 if [ -z "$assets_dir" ]; then
-	ents=$(codesign -d --entitlements - --xml "$app" 2>/dev/null) || die "$app の署名のエンタイトルメントを読めない"
+	ents=$(codesign -d --entitlements - --xml "$app") || die "$app の署名のエンタイトルメントを読めない"
 	printf '%s' "$ents" | grep -q 'com.apple.developer.kernel.extended-virtual-addressing' ||
 		die "署名に extended-virtual-addressing のエンタイトルメントが無い。App ID の Capability を確かめる（docs/release.md）"
 fi
