@@ -14,7 +14,7 @@ flowchart LR
 
 使う道具: `git`・`gh`・`jq`・`shasum`・`plutil`・`xcodegen`・Xcode（`xcodebuild`・`PlistBuddy`）・Go。
 
-前提（1 度だけ）: Xcode の「Settings > Accounts」に、チームの Apple ID を足しておく。`archive-release.sh` は署名の証明書とプロファイルを Xcode に作らせるので、アカウントが無いと `No Accounts` で止まる。
+前提（1 度だけ）: Xcode の「Settings > Accounts」に、チームの Apple ID を足しておく。`archive-release.sh` は署名の証明書とプロファイルを Xcode に作らせるので、アカウントが無いと `No Accounts` で止まる。あわせて、Apple Developer サイトの App ID `com.sumiredc.pocketkernel` で Capability「Extended Virtual Addressing」を有効にしておく。アプリはこのエンタイトルメントを付けて署名し（`app/project.yml`）、`archive-release.sh` は署名に入っていなければ止まる。
 
 ## 1. 版を上げる
 

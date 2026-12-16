@@ -46,7 +46,7 @@ flowchart LR
 5. TestFlight アプリの「以前のビルド」で次の MB のビルドに入れ替え、4 を行う。結果の先頭のビルド番号で、どのビルドの結果かを確かめる
 6. 強制終了されたかは、「設定 > プライバシーとセキュリティ > 解析と改善 > 解析データ」の `JetsamEvent-*.ips` で確かめる
 
-VM の起動が仮想アドレス空間の不足で失敗する場合は、エンタイトルメント Extended Virtual Addressing を足して、新しいリリースから作り直す。
+アプリはエンタイトルメント Extended Virtual Addressing を付けて署名する。go-linux が VM 1 台ごとに予約する約 8 GiB の仮想アドレス空間は、iOS の既定の上限では通らないため（下の「結果」）。
 
 ### シミュレータ
 
@@ -69,7 +69,13 @@ cat "$(xcrun simctl get_app_container <UDID> com.sumiredc.pocketkernel data)/Doc
 
 ### iPhone SE（第 3 世代、実機）
 
-未計測。上の「実機（TestFlight）」の手順で測る（PRD 10 章の Phase 5）。
+エンタイトルメントを付けた後の数字は未計測。上の「実機（TestFlight）」の手順で測る（PRD 10 章の Phase 5）。
+
+エンタイトルメントを付ける前のビルド（iOS 27.2.1、ゲストのメモリ 128MB）は、最初の VM の起動で止まった。物理メモリは空いていて（`available=2074MB`）、足りなかったのは仮想アドレス空間。
+
+```text
+error: INC-3001 seed=1 Start: session: 起動できない: linux: kernel: cannot make the guest's memory: wasm2go: reserving linear memory: cannot allocate memory
+```
 
 ### シミュレータ（参考値）
 

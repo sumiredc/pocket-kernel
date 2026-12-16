@@ -11,7 +11,7 @@
 # タグ・リリース・チケットの検査は製品と同じ。
 # --assets-dir は確かめるためのもので、リリースのダウンロードとタグの検査を飛ばし、署名せず、bundle id を
 # com.sumiredc.pocketkernel.check に替えて、名前に -not-for-distribution を付ける。このアーカイブは配れない。
-# 使う道具: git・gh（リリースのダウンロード）・jq・plutil・shasum・PlistBuddy・strings・xcodegen・xcodebuild。
+# 使う道具: git・gh（リリースのダウンロード）・jq・plutil・shasum・PlistBuddy・strings・codesign・xcodegen・xcodebuild。
 # 確かめる内容は docs/design.md 2.5、手順は docs/release.md。
 set -eu
 
@@ -189,6 +189,13 @@ if [ -n "$assets_dir" ]; then
 	[ ! -e "$app/embedded.mobileprovision" ] || die "署名しないはずが embedded.mobileprovision がある"
 fi
 [ "$bundle_id" = "$bundle_id_want" ] || die "bundle id が ${bundle_id} で、${bundle_id_want} のはず"
+# 仮想アドレス空間を広げるエンタイトルメントが署名に入っていること。無いと実機で VM のメモリを予約できない（app/project.yml）。
+# App ID に Capability が無いときにどう失敗するか（署名で止まるか、入らないか）は確かめていないので、できたものを見る
+if [ -z "$assets_dir" ]; then
+	ents=$(codesign -d --entitlements - --xml "$app") || die "$app の署名のエンタイトルメントを読めない"
+	printf '%s' "$ents" | grep -q 'com.apple.developer.kernel.extended-virtual-addressing' ||
+		die "署名に extended-virtual-addressing のエンタイトルメントが無い。App ID の Capability を確かめる（docs/release.md）"
+fi
 got_build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
 [ "$got_build" = "$build_number" ] || die "ビルド番号が ${got_build} で、${build_number} のはず"
 # 計測の画面は Measure にだけ入る。Swift の型の名前は実行ファイルに残る（.github/workflows/ci.yml と同じ名前で探す）

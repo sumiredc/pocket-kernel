@@ -205,7 +205,7 @@ flowchart LR
 - **製品のアプリのアーカイブは `scripts/archive-release.sh <製品のチケットのディレクトリ>` で作る。** 公開済みのリリース（10 章）の `base.img` と `licenses.json` を使うため。署名のチーム ID は `PK_TEAM_ID` で渡し、リポジトリには置かない。手順は [リリースの手順](release.md)。スクリプトは次を確かめ、どれかが外れれば止まる
   - 作る前: 作業ツリーに変更が無い。HEAD がタグ `v<版>-<ビルド番号>` を指し、そのリリースが公開済み。ダウンロードした `base.img`・`licenses.json`・`release-info.json` が `SHA256SUMS` と合い、`release-info.json` のコミットが HEAD と同じ。渡したチケットに `tickets-sample/` の id が無い。シェルに `PK_GUEST_MEMORY_MB`・`PK_BUNDLE_ID_SUFFIX` が無い（製品のメモリ上限と bundle id を黙って変えるため）
   - 作るとき: Go は `licenses.json` の `go-runtime` と同じ版を `GOTOOLCHAIN` で使う（手元の Go の版が、一覧に書いた版とずれないように）
-  - 作った後: アプリの `base.img`・`licenses.json` がリリースのものと同じ。`Tickets/` が渡したディレクトリと `diff -r` で一致し、`tickets-sample/` の id を含まない。bundle id が `com.sumiredc.pocketkernel`
+  - 作った後: アプリの `base.img`・`licenses.json` がリリースのものと同じ。`Tickets/` が渡したディレクトリと `diff -r` で一致し、`tickets-sample/` の id を含まない。bundle id が `com.sumiredc.pocketkernel`。署名に `com.apple.developer.kernel.extended-virtual-addressing` のエンタイトルメントが入っている（`codesign -d --entitlements -` で見る。署名に入っていないと実機で VM のメモリを予約できず、App ID に Capability が無いと入らないことがあるため。`--assets-dir` では署名しないので見ない）
   - `--measure <MB>` は、計測の画面を入れた構成 `Measure` で、ゲストのメモリを `<MB>` にしたアーカイブを作る（TestFlight で実機の数字を取るため。[実測値](measurements.md)の「計測の手順」）。MB はスクリプトの中で `PK_GUEST_MEMORY_MB` に設定し、シェルの変数で止める検査は残す。ビルド番号は `<ビルド番号>.<MB>` にし、メモリの値ごとのビルドが同じ版の中で重ならないようにする。作った後に、ビルド番号と、実行ファイルに計測の画面があることを確かめる（製品のアーカイブでは、無いことを確かめる）
   - `--assets-dir <dir>` は確かめるためのもので、リリースの代わりに dry-run の成果物を使う。リリースのダウンロードとタグの検査だけを飛ばし、署名せず（`CODE_SIGNING_ALLOWED=NO`。`PK_TEAM_ID` があれば止まる）、bundle id を `com.sumiredc.pocketkernel.check` に替え、出力の名前に `-not-for-distribution` を付ける。App Store Connect にこの bundle id のアプリは無いので、Organizer で署名し直しても上げられない
 

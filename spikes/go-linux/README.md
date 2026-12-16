@@ -74,7 +74,7 @@ Phase 2 で、iPhone SE（第 3 世代）で次を確かめる。シミュレー
 | jetsam | `peak phys_footprint` と `available` | 計測が最後まで終わり、アプリが強制終了されない |
 | 速度 | 起動・故障の注入・復元の各行 | PRD Q-08 の目標値を決める材料にする |
 
-VM の起動が仮想アドレス空間の不足で失敗する場合は、`com.apple.developer.kernel.extended-virtual-addressing` エンティトルメントを付けて再度試す。
+Phase 5 の実機で、エンタイトルメントを付けないと VM の起動が仮想アドレス空間の不足で失敗したので、アプリには `com.apple.developer.kernel.extended-virtual-addressing` を付けた（[docs/measurements.md](../../docs/measurements.md)）。
 
 手順:
 

@@ -23,7 +23,7 @@ settings:
     # ライセンスの画面は、この 2 つからソースのリリースのタグ v<版>-<ビルド番号> を組み立てる。
     # 埋め込むフレームワークにも同じ版を付けるため、プロジェクト全体に置く
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "3"
+    CURRENT_PROJECT_VERSION: "4"
     CODE_SIGN_STYLE: Automatic
 targets:
   # 画面のロジック。Core.xcframework にも SwiftTerm にも依存しない（偽物の CoreService でユニットテストするため）
@@ -132,6 +132,8 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel
         # iPhone だけ。xcodegen はターゲットに既定で "1,2" を置き、プロジェクト全体の値は効かないので、ターゲットに書く
         TARGETED_DEVICE_FAMILY: "1"
+        # 仮想アドレス空間の上限を広げる（理由は docs/measurements.md の「実機（TestFlight）」。App ID にも同じ Capability が要る: docs/release.md）
+        CODE_SIGN_ENTITLEMENTS: PocketKernel.entitlements
         # アイコンは app/Sources/Assets.xcassets/AppIcon。元は app/Icon/AppIcon.svg で、PNG はリポジトリの根で次を実行して作る
         # （rsvg-convert は Homebrew の librsvg。App Store はアルファチャンネルのあるアイコンを受け付けないので、JPEG を経由して落とす）:
         #   rsvg-convert -w 1024 -h 1024 app/Icon/AppIcon.svg -o /tmp/i.png && sips -s format jpeg -s formatOptions 100 /tmp/i.png --out /tmp/i.jpg
