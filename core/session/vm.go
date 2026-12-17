@@ -25,7 +25,7 @@ var (
 // Config は VM の起動の条件。
 type Config struct {
 	Image *Image
-	// MemoryBytes はゲストの RAM。0 なら go-linux の既定値。値は Phase 5 の TestFlight での実機計測の後に決める。
+	// MemoryBytes はゲストの RAM。0 なら go-linux の既定値。製品の値は core/mobile が渡す（PRD Q-08）。
 	MemoryBytes uint64
 	// Hostname は VM のホスト名。チケットの対象ホスト（ticket.yaml の host）を渡す。
 	Hostname string
