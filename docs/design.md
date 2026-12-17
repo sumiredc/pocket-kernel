@@ -344,7 +344,7 @@ sequenceDiagram
 - **原因が合っている条件:** 選ばれた `id` の集合が、その故障の種類の正解の `id` の集合と一致する（PRD UC-5）
 - **`unverified` では原因を確かめず、結果も返さない。** 返すと、`verify.sh` を利用者がわざと止めて、報告回数に数えられずに原因を当てに行けてしまう（PRD Q-14）
 - **`unverified` でも VM は残し、状態は「対応中」に戻す。** PRD UC-5 の例外フローのとおり
-- **タイムアウトは `Report` の中で `context` に付け、go-linux の `Limits.ExecTimeout` は使わない。** `ExecTimeout` は VM のすべての `Exec` に同じ値を掛けるが、`setup.sh`・`verify.sh`・履歴の回収で許す時間は違うため。値（準備 60 秒・採点 30 秒・履歴 10 秒）の根拠は PRD Q-08
+- **タイムアウトは `Report` の中で `context` に付け、go-linux の `Limits.ExecTimeout` は使わない。** `ExecTimeout` は VM のすべての `Exec` に同じ値を掛けるが、`setup.sh`・`verify.sh`・履歴の回収で許す時間は違うため。値と根拠は PRD Q-08
 
 ---
 
