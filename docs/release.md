@@ -80,6 +80,8 @@ scripts/archive-release.sh --assets-dir /tmp/rel /path/to/tickets
 PK_TEAM_ID=<チーム ID> scripts/archive-release.sh --measure 128 /path/to/private-tickets
 ```
 
+前のリリースのタグから非公開リポジトリのチケットが変わっていれば、製品のアーカイブを上げる前に、ゲストのメモリを製品と同じ 256MB にした計測用のアーカイブ（`--measure 256`）で iPhone SE（第 3 世代）の開始の時間を測り、PRD 3 章の性能の目標に収まることを確かめる。手順は[実測値](measurements.md)の「計測の手順」。開始の時間はチケットの準備の重さで決まり、CI の runner は速さが実機と違うので、目標を確かめられるのは実機だけのため。
+
 ## 5. アップロードする
 
 できたアーカイブを `open` で開いて、Xcode の Organizer（Window → Organizer）に取り込む。Organizer は Xcode の既定の置き場所のアーカイブしか並べないため。取り込んだアーカイブを選び、Distribute App から App Store Connect に上げる。「Manage Version and Build Number」は外す（外さないとビルド番号が書き換わり、リリースのタグと合わなくなる）。

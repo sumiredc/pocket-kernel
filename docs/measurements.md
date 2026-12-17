@@ -69,12 +69,29 @@ cat "$(xcrun simctl get_app_container <UDID> com.sumiredc.pocketkernel data)/Doc
 
 ### iPhone SE（第 3 世代、実機）
 
-エンタイトルメントを付けた後の数字は未計測。上の「実機（TestFlight）」の手順で測る（PRD 10 章の Phase 5）。
+- 計測日: 2026-12-17
+- 端末: iPhone SE（第 3 世代、`iPhone12,8`）、iOS 27.2.1、RAM 2957MB（計測の画面が端末から読んだ値）
+- ビルド: `v0.1.0-4` の計測用ビルド `4.128`・`4.256`（TestFlight、エンタイトルメントあり）
+- チケット: 製品の 15 件。チケットごとの値は、チケットと同じく非公開リポジトリにある
+
+時間は ms で、15 件それぞれの seed 1〜5 の中央値の範囲と、全体の最大。
+
+| ゲストのメモリ（MemTotal） | Start | Report(rejected) | Reset | GiveUp | peak phys_footprint | min available |
+|---|---:|---:|---:|---:|---:|---:|
+| 128MB（115MB） | 522〜6890 / 6910 | 73〜2785 / 2790 | 31〜77 / 80 | 52〜84 / 100 | 239MB | 1859MB |
+| 256MB（241MB） | 513〜8880 / 8999 | 78〜2785 / 2797 | 31〜76 / 84 | 51〜76 / 93 | 278MB | 1820MB |
+
+- どちらのメモリでも 15 件が最後まで動き、アプリは強制終了されなかった
+- Start の最大が 5 秒を超えたのは、256MB で 2 件、128MB で 1 件。ほかは 3.3 秒以下
+- Report が約 2.8 秒になるのは採点で待つ 3 件だけで、ほかは 0.2 秒以下
+- 同じチケットの Start は、Mac（Apple M3 Max で `core/mobile` の `Start` を seed 1〜3 で測った中央値）の約 1.1〜2.2 倍
+
+この結果から決めた目標・メモリ上限・タイムアウトは PRD Q-08。
 
 エンタイトルメントを付ける前のビルド（iOS 27.2.1、ゲストのメモリ 128MB）は、最初の VM の起動で止まった。物理メモリは空いていて（`available=2074MB`）、足りなかったのは仮想アドレス空間。
 
 ```text
-error: INC-3001 seed=1 Start: session: 起動できない: linux: kernel: cannot make the guest's memory: wasm2go: reserving linear memory: cannot allocate memory
+error: <最初のチケット> seed=1 Start: session: 起動できない: linux: kernel: cannot make the guest's memory: wasm2go: reserving linear memory: cannot allocate memory
 ```
 
 ### シミュレータ（参考値）

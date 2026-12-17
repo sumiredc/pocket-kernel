@@ -35,12 +35,12 @@ var ErrNoMoreHints = errors.New("session: これ以上のヒントは無い")
 // ResetMark はコマンドの履歴に入れるリセットの印（PRD UC-4・UC-6）。
 const ResetMark = "# ---- リセット ----"
 
-// Timeouts は、ゲストで動かすスクリプトに許す時間。値は Phase 5 の TestFlight での実機計測の後に決める（PRD Q-08）。
+// Timeouts は、ゲストで動かすスクリプトに許す時間。値の根拠は PRD Q-08。
 type Timeouts struct {
 	Setup, Verify, History time.Duration
 }
 
-// DefaultTimeouts は仮の値。
+// DefaultTimeouts は製品で使う値。
 var DefaultTimeouts = Timeouts{Setup: time.Minute, Verify: 30 * time.Second, History: 10 * time.Second}
 
 // Engine は対応 1 件の状態と VM を持つ。VM は vm フィールド 1 つでしか持たず、
