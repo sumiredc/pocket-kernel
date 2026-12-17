@@ -85,8 +85,8 @@ cat "$(xcrun simctl get_app_container <UDID> com.sumiredc.pocketkernel data)/Doc
 - どのビルドでも 15 件が最後まで動き、アプリは強制終了されなかった
 - `4.256`・`4.128` では、Start の最大が 5 秒を超えたのは 256MB で 2 件、128MB で 1 件。ほかは 3.3 秒以下
 - `5.256` では 15 件すべてが PRD 3 章の性能の目標に収まった。peak phys_footprint が下がったのは準備を軽くした効果とは言えない（下のシミュレータでも、同じ構成で実行ごとに 200MB 台で揺れる）
-- Report が約 2.8 秒になるのは採点で待つ 3 件だけで、ほかは 0.2 秒以下
-- 同じチケットの Start は、Mac（Apple M3 Max で `core/mobile` の `Start` を seed 1〜3 で測った中央値）の約 1.1〜2.2 倍
+- どのビルドでも、Report が約 2.8 秒になるのは採点で待つ 3 件だけで、ほかは 0.2 秒以下
+- `4.256` の同じチケットの Start は、Mac（Apple M3 Max で `core/mobile` の `Start` を seed 1〜3 で測った中央値）の約 1.1〜2.2 倍
 
 この結果から決めた目標・メモリ上限・タイムアウトは PRD Q-08。
 
