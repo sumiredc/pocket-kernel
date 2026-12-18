@@ -1,6 +1,6 @@
 # リリースの手順
 
-製品のアプリを配るまでの、人が行う手順。リリースのワークフローが何を確かめて何を添付するかは [設計文書](design.md) 10 章、`scripts/archive-release.sh` が何を確かめるかは 2.5。
+製品のアプリを配るまでの、人が行う手順。リリースのワークフローが何を確かめて何を添付するかは [設計文書](design.md) 10 章、`scripts/archive-release.sh` と `scripts/upload-testflight.sh` が何を確かめるかは 2.5。
 
 ```mermaid
 flowchart LR
@@ -9,12 +9,12 @@ flowchart LR
   T --> W["release.yml"]
   W --> Q["3. 品質テスト<br/>（リリースの base.img）"]
   Q --> A["4. archive-release.sh"]
-  A --> U["5. Organizer で<br/>App Store Connect へ"]
+  A --> U["5. upload-testflight.sh か<br/>Organizer で App Store Connect へ"]
 ```
 
 使う道具: `git`・`gh`・`jq`・`shasum`・`plutil`・`xcodegen`・Xcode（`xcodebuild`・`PlistBuddy`）・Go。
 
-前提（1 度だけ）: Xcode の「Settings > Accounts」に、チームの Apple ID を足しておく。`archive-release.sh` は署名の証明書とプロファイルを Xcode に作らせるので、アカウントが無いと `No Accounts` で止まる。あわせて、Apple Developer サイトの App ID `com.sumiredc.pocketkernel` で Capability「Extended Virtual Addressing」を有効にしておく。アプリはこのエンタイトルメントを付けて署名し（`app/project.yml`）、`archive-release.sh` は署名に入っていなければ止まる。
+前提（1 度だけ）: Xcode のアカウントで署名するときは、Xcode の「Settings > Accounts」に、チームの Apple ID を足しておく。`archive-release.sh` は署名の証明書とプロファイルを Xcode に作らせるので、アカウントが無いと `No Accounts` で止まる（API キーで署名するときは要らない。5 章）。あわせて、Apple Developer サイトの App ID `com.sumiredc.pocketkernel` で Capability「Extended Virtual Addressing」を有効にしておく。アプリはこのエンタイトルメントを付けて署名し（`app/project.yml`）、`archive-release.sh` は署名に入っていなければ止まる。
 
 ## 1. 版を上げる
 
@@ -64,7 +64,7 @@ git checkout <タグ> &&
 
 ```sh
 git checkout <タグ>
-unset PK_GUEST_MEMORY_MB PK_BUNDLE_ID_SUFFIX
+unset PK_GUEST_MEMORY_MB PK_BUNDLE_ID_SUFFIX PK_ASC_KEY_PATH PK_ASC_KEY_ID PK_ASC_ISSUER_ID
 PK_TEAM_ID=<チーム ID> scripts/archive-release.sh /path/to/private-tickets
 ```
 
@@ -84,4 +84,27 @@ PK_TEAM_ID=<チーム ID> scripts/archive-release.sh --measure 128 /path/to/priv
 
 ## 5. アップロードする
 
-できたアーカイブを `open` で開いて、Xcode の Organizer（Window → Organizer）に取り込む。Organizer は Xcode の既定の置き場所のアーカイブしか並べないため。取り込んだアーカイブを選び、Distribute App から App Store Connect に上げる。「Manage Version and Build Number」は外す（外さないとビルド番号が書き換わり、リリースのタグと合わなくなる）。
+製品のアーカイブは、API キーを使って `scripts/upload-testflight.sh` で上げる（非公開リポジトリの CI はこちらを使う）か、Organizer で手で上げる。計測用のアーカイブは Organizer で上げる。どちらも TestFlight の内部テストだけに上げ、ビルド番号は書き換えない（書き換えるとリリースのタグと合わなくなる）。
+
+### API キーで上げる
+
+App Store Connect の API キー（`.p8`・キー ID・Issuer ID）を環境変数で渡す。`archive-release.sh` にも同じ 3 つを渡すと、署名も API キーで行う。2 本が何を確かめるかは[設計文書](design.md) 2.5。
+
+```sh
+PK_TEAM_ID=<チーム ID> PK_ASC_KEY_PATH=<.p8 のパス> PK_ASC_KEY_ID=<キー ID> PK_ASC_ISSUER_ID=<Issuer ID> \
+	scripts/archive-release.sh /path/to/private-tickets
+PK_TEAM_ID=<チーム ID> PK_ASC_KEY_PATH=<.p8 のパス> PK_ASC_KEY_ID=<キー ID> PK_ASC_ISSUER_ID=<Issuer ID> \
+	scripts/upload-testflight.sh build/PocketKernel-<版>-<ビルド番号>.xcarchive
+```
+
+書き出しの設定は、次のコマンドで見られる。
+
+```sh
+PK_TEAM_ID=<チーム ID> scripts/upload-testflight.sh --print-export-options
+```
+
+API キーの権限（App Manager か Admin か）は、まだ確かめていない。非公開リポジトリの CI で初めて上げたときに確かめて、ここに書く。
+
+### Organizer で上げる
+
+できたアーカイブを `open` で開いて、Xcode の Organizer（Window → Organizer）に取り込む。Organizer は Xcode の既定の置き場所のアーカイブしか並べないため。取り込んだアーカイブを選び、Distribute App から App Store Connect に上げる。「TestFlight Internal Only」を選び、「Manage Version and Build Number」は外す。
