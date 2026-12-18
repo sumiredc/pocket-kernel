@@ -1,6 +1,8 @@
 #!/bin/sh
 # 製品のアプリのアーカイブを、公開済みのリリースの base.img と licenses.json で作る（docs/design.md 2.5・10 章、手順は docs/release.md）。
-# App Store Connect へのアップロードは、できたアーカイブを Xcode の Organizer で人が行う。
+# App Store Connect へのアップロードは、Xcode の Organizer で人が行うか、scripts/upload-testflight.sh で API キーを使って行う。
+# 署名は Xcode にログインしたアカウントで行う。PK_ASC_KEY_PATH・PK_ASC_KEY_ID・PK_ASC_ISSUER_ID の 3 つがそろっていれば、
+# App Store Connect の API キーで行う（CI のため）。
 #
 #   PK_TEAM_ID=<チーム ID> scripts/archive-release.sh [--measure <MB>] <製品のチケットのディレクトリ>
 #   scripts/archive-release.sh --assets-dir <dry-run の成果物を展開したディレクトリ> [--measure <MB>] <チケットのディレクトリ>
@@ -69,6 +71,22 @@ if [ -n "$assets_dir" ]; then
 	fi
 else
 	[ -n "${PK_TEAM_ID:-}" ] || die "PK_TEAM_ID に署名のチーム ID を渡す"
+fi
+# API キーは 3 つそろって渡す。一部だけだと Xcode のアカウントに黙って戻り、CI では分かりにくい失敗になる
+asc_n=0
+[ -z "${PK_ASC_KEY_PATH+x}" ] || asc_n=$((asc_n + 1))
+[ -z "${PK_ASC_KEY_ID+x}" ] || asc_n=$((asc_n + 1))
+[ -z "${PK_ASC_ISSUER_ID+x}" ] || asc_n=$((asc_n + 1))
+if [ -n "$assets_dir" ]; then
+	[ "$asc_n" -eq 0 ] || die "--assets-dir では署名しないので、PK_ASC_KEY_PATH・PK_ASC_KEY_ID・PK_ASC_ISSUER_ID を渡さない"
+elif [ "$asc_n" -eq 3 ]; then
+	[ -n "$PK_ASC_KEY_PATH" ] && [ -n "$PK_ASC_KEY_ID" ] && [ -n "$PK_ASC_ISSUER_ID" ] ||
+		die "PK_ASC_KEY_PATH・PK_ASC_KEY_ID・PK_ASC_ISSUER_ID のどれかが空"
+	[ -f "$PK_ASC_KEY_PATH" ] || die "PK_ASC_KEY_PATH の API キーのファイルが無い: $PK_ASC_KEY_PATH"
+	# 下で cd するので、絶対パスにしておく
+	asc_key=$(cd "$(dirname "$PK_ASC_KEY_PATH")" && pwd)/$(basename "$PK_ASC_KEY_PATH")
+elif [ "$asc_n" -ne 0 ]; then
+	die "PK_ASC_KEY_PATH・PK_ASC_KEY_ID・PK_ASC_ISSUER_ID は 3 つそろえて渡す（1 つも渡さなければ Xcode のアカウントで署名する）"
 fi
 
 # 見本のチケットが製品に入らないよう、tickets-sample/ の id を 1 つも含まないことを先に確かめる
@@ -170,6 +188,10 @@ if [ -n "$assets_dir" ]; then
 	set -- "$@" CODE_SIGNING_ALLOWED=NO PK_BUNDLE_ID_SUFFIX=.check
 else
 	set -- "$@" -allowProvisioningUpdates DEVELOPMENT_TEAM="$PK_TEAM_ID"
+	if [ "$asc_n" -eq 3 ]; then
+		set -- "$@" -authenticationKeyPath "$asc_key" -authenticationKeyID "$PK_ASC_KEY_ID" \
+			-authenticationKeyIssuerID "$PK_ASC_ISSUER_ID"
+	fi
 fi
 xcodebuild archive "$@"
 
