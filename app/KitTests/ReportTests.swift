@@ -233,20 +233,6 @@ final class ReportTests: XCTestCase {
     }
 
     // UC-7
-    func testRestartFromResultStartsSameSeedOnly() async {
-        let model = await makeStartedModel()
-        await model.openHint()
-        await model.giveUp()
-        nextSeed = 999
-        let outcome = await model.restartFromResult()
-        XCTAssertEqual(outcome, .started)
-        XCTAssertEqual(Array(core.calls.suffix(3)), ["giveUp", "discard", "start INC-2041 100"],
-                       "結果の画面に入った時点で Discard 済み。始め直しは Start だけ")
-        XCTAssertNil(model.result)
-        XCTAssertEqual(model.session?.view?.hints.count, 0)
-        XCTAssertEqual(model.session?.activity, [.filed(reporter: a.reporter, source: a.source, receivedMinutes: a.receivedMinutes), .started])
-    }
-
     func testRestartFromSessionDiscardsThenStartsSameSeed() async {
         let model = await makeStartedModel()
         await model.openHint()

@@ -64,13 +64,12 @@ struct ResultScreen: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button { Task { await model.restartFromResult() } } label: {
-                    Label("同じ seed でもう一度", systemImage: "repeat").frame(maxWidth: .infinity)
+                Button { model.closeResult() } label: {
+                    Label("一覧に戻る", systemImage: "list.bullet").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .padding()
-                .accessibilityIdentifier("result-restart")
-                .disabled(model.isBusy)
+                .accessibilityIdentifier("result-back-to-list")
             }
             .navigationBarBackButtonHidden()
     }

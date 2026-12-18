@@ -79,24 +79,43 @@ final class ResultUITests: XCTestCase {
             XCTAssertFalse(text.label.isEmpty, "\(id) が空")
         }
         XCTAssertTrue(scrollTo(d.app.staticTexts["echo pk-$((40+2))"]), "入力したコマンドが出る")
-        d.app.buttons["result-close"].tap()
+        // 下の大きなボタンで一覧に戻る
+        d.app.buttons["result-back-to-list"].tap()
         XCTAssertTrue(d.app.navigationBars["チケット"].waitForExistence(timeout: 10))
         XCTAssertEqual(d.status("INC-2041"), "新規", "ギブアップでは解決済みにならない")
     }
 
     // UC-7 → UC-5 → UC-6、続けて UC-1 の事後条件
-    func testRestartFromResultFixAndResolve() {
+    func testMenuRestartFixAndResolve() {
         d.start("INC-2113")
-        giveUp()
-        XCTAssertTrue(d.app.descendants(matching: .any)["result-giveup"].waitForExistence(timeout: 30))
-        let correct = correctIDs()
-        XCTAssertGreaterThan(correct.count, 0)
+        let before = d.contentFingerprint()
+        let hints = d.app.buttons["hints"]
+        hints.tap()
+        d.app.buttons["open-hint"].tap()
+        XCTAssertTrue(d.app.descendants(matching: .any)["hint-1"].waitForExistence(timeout: 10))
+        d.app.swipeDown(velocity: .fast)
+        XCTAssertTrue(hints.waitForExistence(timeout: 5))
+        XCTAssertTrue(hints.label.hasPrefix("ヒント 1/"), hints.label)
 
-        d.app.buttons["result-restart"].tap()
+        d.app.buttons["menu"].tap()
+        let item = d.app.buttons["menu-restart"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+        let confirm = d.app.alerts.buttons["やり直す"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(d.app.buttons["hints"].waitForExistence(timeout: 60))
         XCTAssertTrue(d.app.navigationBars["INC-2113"].exists)
-        XCTAssertTrue(d.app.buttons["hints"].label.hasPrefix("ヒント 0/"), d.app.buttons["hints"].label)
+        let restarted = NSPredicate(format: "label BEGINSWITH 'ヒント 0/'")
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: restarted, object: d.app.buttons["hints"])], timeout: 60),
+                       .completed, d.app.buttons["hints"].label)
+        XCTAssertEqual(d.contentFingerprint(), before, "同じ内容で始め直す")
+
+        // 正解の原因は故障の種類で決まる（tickets-sample/INC-2113/ticket.yaml の variants）
         d.showTerminal()
+        d.type(#"[ -d /var/log/app/.cache ] && echo kind-$((1+1))dump || echo kind-$((1+1))only"#)
+        XCTAssertTrue(d.waitTerminal(contains: "kind-2"))
+        let correct = d.waitTerminal(contains: "kind-2dump", timeout: 2) ? ["deleted-open", "hidden-dump"] : ["deleted-open"]
         // tickets-sample/INC-2113/fix.sh と同じ修復
         d.type(#"for fd in /proc/[0-9]*/fd/*; do case "$(readlink "$fd" 2>/dev/null)" in "/var/log/app/app.log (deleted)") : > "$fd" ;; esac; done; rm -rf /var/log/app/.cache; echo fixed-$((1+1))"#)
         XCTAssertTrue(d.waitTerminal(contains: "fixed-2", timeout: 30))
@@ -106,7 +125,7 @@ final class ResultUITests: XCTestCase {
         for id in correct { select(d.app.buttons["cause-\(id)"]) }
         d.app.buttons["submit-report"].tap()
         XCTAssertTrue(d.app.descendants(matching: .any)["result-resolved"].waitForExistence(timeout: 60))
-        d.app.buttons["result-close"].tap()
+        d.app.buttons["result-back-to-list"].tap()
         XCTAssertTrue(d.app.navigationBars["チケット"].waitForExistence(timeout: 10))
         d.app.buttons["解決済み 1"].tap()
         XCTAssertEqual(d.status("INC-2113"), "解決済み")

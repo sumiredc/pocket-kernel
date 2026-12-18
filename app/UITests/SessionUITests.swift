@@ -15,7 +15,6 @@ final class SessionUITests: XCTestCase {
     func testSelectOpensTicketSide() {
         d.start("INC-2041")
         XCTAssertTrue(d.app.descendants(matching: .any)["symptom"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(d.app.descendants(matching: .any)["seed"].firstMatch.exists)
     }
 
     // UC-2: 打った文字と別の文字列になる出力で、ターミナルの入出力を確かめる
@@ -114,16 +113,16 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(d.waitTerminal(contains: "back-7"))
     }
 
-    // 中断: 対応中にアプリが終了すると中断になり、同じ seed で始め直せる
+    // 中断: 対応中にアプリが終了すると中断になり、同じ内容で始め直せる
     func testTerminateMakesInterruptedAndRestartUsesSameSeed() {
         d.start("INC-2041")
-        let seed = d.app.descendants(matching: .any)["seed"].firstMatch.label
+        let before = d.contentFingerprint()
         d.app.terminate()
         d.launch()
         XCTAssertEqual(d.status("INC-2041"), "中断")
         d.app.buttons["restart-interrupted"].tap()
         XCTAssertTrue(d.app.navigationBars["INC-2041"].waitForExistence(timeout: 60))
-        XCTAssertEqual(d.app.descendants(matching: .any)["seed"].firstMatch.label, seed)
+        XCTAssertEqual(d.contentFingerprint(), before)
     }
 
     // UC-2: 補助バーの Ctrl はソフトウェアキーボードの次の 1 文字に効き、その後は戻る

@@ -23,7 +23,7 @@ struct TicketListView: View {
             if let session = model.session {
                 Section { activeRow(session) }
             } else if let interrupted = model.interruptedTicket {
-                Section { interruptedRow(interrupted.ticket, seed: interrupted.seed) }
+                Section { interruptedRow(interrupted.ticket) }
             }
             Section {
                 let items = model.visibleTickets
@@ -153,13 +153,10 @@ struct TicketListView: View {
         .accessibilityIdentifier("resume-active")
     }
 
-    private func interruptedRow(_ ticket: TicketSummary, seed: Int64) -> some View {
+    private func interruptedRow(_ ticket: TicketSummary) -> some View {
         HStack {
             NamedIcon(symbol: TicketStatus.interrupted.symbol, name: TicketStatus.interrupted.name, tint: .orange)
-            VStack(alignment: .leading) {
-                Text("\(ticket.id) 中断").monospaced()
-                Text("seed \(String(seed))").font(.caption).foregroundStyle(.secondary)
-            }
+            Text("\(ticket.id) 中断").monospaced()
             Spacer()
             Button { Task { await model.restartInterrupted() } } label: {
                 Label("再開", systemImage: "arrow.counterclockwise")
