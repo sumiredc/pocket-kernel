@@ -67,7 +67,8 @@ final class AppDriver {
         let order = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'cause-'"))
             .allElementsBoundByIndex.map(\.identifier)
         app.swipeDown(velocity: .fast)
-        XCTAssertTrue(app.buttons["report"].waitForExistence(timeout: 5))
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["submit-report"])
+        XCTAssertEqual(XCTWaiter().wait(for: [closed], timeout: 5), .completed, "報告のシートが閉じない")
         return text + "|" + order.joined(separator: ",")
     }
 
