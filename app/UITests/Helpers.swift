@@ -55,6 +55,23 @@ final class AppDriver {
         XCTAssertTrue(app.navigationBars["チケット"].waitForExistence(timeout: 10))
     }
 
+    /// seed で決まる内容の指紋。症状の文と、報告の選択肢の並び順。
+    /// 症状だけだと別の seed でも一致しうる（INC-2041 はポートが 4 通り）ので、並び順も合わせて比べる
+    func contentFingerprint() -> String {
+        showTicket()
+        let symptom = app.descendants(matching: .any)["symptom"].firstMatch
+        XCTAssertTrue(symptom.waitForExistence(timeout: 10))
+        let text = symptom.label
+        app.buttons["report"].tap()
+        XCTAssertTrue(app.buttons["submit-report"].waitForExistence(timeout: 5))
+        let order = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'cause-'"))
+            .allElementsBoundByIndex.map(\.identifier)
+        app.swipeDown(velocity: .fast)
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["submit-report"])
+        XCTAssertEqual(XCTWaiter().wait(for: [closed], timeout: 5), .completed, "報告のシートが閉じない")
+        return text + "|" + order.joined(separator: ",")
+    }
+
     func status(_ id: String) -> String? {
         app.descendants(matching: .any)["status-\(id)"].firstMatch.value as? String
     }

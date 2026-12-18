@@ -50,7 +50,7 @@ struct SessionScreen: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button { confirmRestart = true } label: {
-                        Label("同じ seed で最初から", systemImage: "repeat")
+                        Label("最初からやり直す", systemImage: "repeat")
                     }
                     .accessibilityIdentifier("menu-restart")
                     Button(role: .destructive) { confirmGiveUp = true } label: {
@@ -66,11 +66,11 @@ struct SessionScreen: View {
             }
         }
         .navigationBarBackButtonHidden(model.isBusy)
-        .alert("seed \(String(session.seed)) で最初から？", isPresented: $confirmRestart) {
+        .alert("最初からやり直しますか？", isPresented: $confirmRestart) {
             Button("キャンセル", role: .cancel) {}
-            Button("最初から") { Task { await model.restartSession() } }
+            Button("やり直す") { Task { await model.restartSession() } }
         } message: {
-            Text("ヒントと履歴は消えます")
+            Text("同じ内容で始め直します。ヒントと履歴は消えます")
         }
         .alert("ギブアップしますか？", isPresented: $confirmGiveUp) {
             Button("キャンセル", role: .cancel) {}
@@ -96,7 +96,7 @@ struct SessionScreen: View {
             Text("ヒント、コマンドの履歴とアクティビティは残ります")
         }
         .alert("初期状態に戻せませんでした", isPresented: brokenShown) {
-            Button("同じ seed で始め直す") { Task { await model.restartAfterBroken() } }
+            Button("最初からやり直す") { Task { await model.restartAfterBroken() } }
             Button("一覧に戻る", role: .cancel) { Task { await model.leaveAfterBroken() } }
         } message: {
             Text("今の環境は残っていません")
@@ -205,10 +205,6 @@ struct TicketDetail: View {
                     Label(g.name, systemImage: g.symbol)
                 }
                 Label(t.host, systemImage: "server.rack").monospaced()
-                Label(String(session.seed), systemImage: "number")
-                    .monospaced()
-                    .accessibilityLabel("seed \(String(session.seed))")
-                    .accessibilityIdentifier("seed")
                 Label(targetLabel(t.targetMinutes), systemImage: "clock")
                     .accessibilityLabel("目安時間 \(targetLabel(t.targetMinutes))")
             }
@@ -235,7 +231,7 @@ struct ActivityRow: View {
                 Text("\(receivedLabel(minutes))前").foregroundStyle(.secondary)
             }
         case .started:
-            Label("対応を開始", systemImage: "play")
+            Label("対応を開始", systemImage: "hammer")
         case .reset:
             Label("環境をリセット", systemImage: "arrow.counterclockwise")
                 .accessibilityIdentifier("activity-reset")

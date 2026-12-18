@@ -437,17 +437,6 @@ public final class AppModel {
         return await discardAndStart(s.ticket, seed: s.seed)
     }
 
-    /// 結果の画面から。環境はもう破棄しているので、同じ seed で始めるだけ
-    @discardableResult
-    public func restartFromResult() async -> SelectOutcome {
-        guard let r = result, !isBusy, session == nil else { return .failed }
-        result = nil
-        isSessionPresented = false
-        operating = true
-        defer { operating = false }
-        return await start(r.ticket, seed: r.review.seed)
-    }
-
     /// 結果の画面から一覧に戻る
     public func closeResult() {
         result = nil
