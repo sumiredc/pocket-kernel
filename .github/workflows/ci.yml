@@ -153,7 +153,7 @@ jobs:
           PK_IMAGE: ${{ github.workspace }}/build/base.img
         run: go test ./...
 
-  # core を .xcframework にし、app/ を iOS シミュレータ向けにビルドする（docs/design.md 1 章）。実機での実行は CI ではできない
+  # core を .xcframework にし、app/ を iOS シミュレータ向けと、Release だけ実機向けにもビルドする（docs/design.md 1 章）。実機での実行は CI ではできない
   ios:
     name: iOS build
     needs: [image]
@@ -294,6 +294,18 @@ jobs:
           test -f "$bin" || { echo "::error::$bin が無い"; exit 1; }
           if strings "$bin" | grep -E 'MeasureView|Measurement|TerminalBuffer'; then
             echo "::error::Release の実行ファイルに計測の画面のコードがある"
+            exit 1
+          fi
+      # 実機（iphoneos）向けの Release。iPhone の SDK とシミュレータの SDK では使えるシステムの関数が違い、
+      # シミュレータ向けが通っても実機向けのリンクだけが失敗することがある。テストの結果を取れるよう、ジョブの最後に置く。
+      # 署名はしない（コンパイルとリンクを見る）。利用者に届く実行ファイルなので、計測のコードが無いことも確かめる
+      - name: Build app (Release, device)
+        run: |
+          xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS' -configuration Release -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
+          bin=build/DerivedData/Build/Products/Release-iphoneos/PocketKernel.app/PocketKernel
+          test -f "$bin" || { echo "::error::$bin が無い"; exit 1; }
+          if strings "$bin" | grep -E 'MeasureView|Measurement|TerminalBuffer'; then
+            echo "::error::実機向けの Release の実行ファイルに計測の画面のコードがある"
             exit 1
           fi
 
