@@ -171,6 +171,71 @@ final class SessionUITests: XCTestCase {
                        "幅が変わらない（回転前 \(before ?? -1)）")
     }
 
+    // UC-2: 補助バーのボタンでキーボードを閉じると、ターミナルが下まで広がり、タップでまた出る
+    func testHideKeyboardButtonClosesAndTapReopens() {
+        d.start("INC-2041")
+        d.showTerminal()
+        XCTAssertTrue(waitKeyboard(shown: true), "最初にキーボードが出ていない")
+        let hints = d.app.buttons["hints"]
+        let before = d.terminal.frame
+        XCTAssertLessThanOrEqual(before.maxY, hints.frame.minY, "閉じる前からターミナルがヒントのバーに重なっている")
+        d.app.buttons["key-hide-keyboard"].tap()
+        XCTAssertTrue(waitKeyboard(shown: false), "キーボードが閉じない")
+        // キーボードが消えた後もレイアウトの追従が続くことがあるので、高さが増えるのを待つ
+        let grew = NSPredicate { obj, _ in ((obj as? XCUIElement)?.frame.height ?? 0) > before.height }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: grew, object: d.terminal)], timeout: 5), .completed,
+                       "ターミナルが広がらない")
+        let after = d.terminal.frame
+        XCTAssertLessThanOrEqual(after.maxY, hints.frame.minY, "閉じた後にターミナルがヒントのバーに重なっている")
+        d.terminal.tap()
+        XCTAssertTrue(waitKeyboard(shown: true), "タップでキーボードが出ない")
+    }
+
+    // UC-2: キーボードを閉じて広がった行数がコアに伝わる
+    func testHideKeyboardIncreasesRows() {
+        d.start("INC-2041")
+        d.showTerminal()
+        d.type("clear; echo rows-$(stty size | cut -d' ' -f1)-end")
+        // 打ったコマンドの行にも「-end」があるので、出力の行数が読めるまで待つ
+        let measured = NSPredicate { obj, _ in self.rows(in: (obj as? XCUIElement)?.value as? String ?? "") != nil }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: measured, object: d.terminal)], timeout: 20), .completed)
+        let before = rows(in: d.terminal.value as? String ?? "")
+        XCTAssertNotNil(before)
+        // 閉じるボタンを押すまでに XCUITest がアプリの落ち着きを待つので、遅い CI でも閉じた後に測れるよう長めに待つ
+        d.type("sleep 10; clear; echo rows-$(stty size | cut -d' ' -f1)-end")
+        d.app.buttons["key-hide-keyboard"].tap()
+        let p = NSPredicate { obj, _ in
+            let r = self.rows(in: (obj as? XCUIElement)?.value as? String ?? "")
+            return r != nil && r! > before!
+        }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: d.terminal)], timeout: 30), .completed,
+                       "行数が増えない（閉じる前 \(before ?? -1)）")
+    }
+
+    // UC-2: Ctrl をオンにしたまま閉じると、また開いたときにはオフに戻っている
+    func testHideKeyboardResetsCtrl() {
+        d.start("INC-2041")
+        d.showTerminal()
+        XCTAssertTrue(waitKeyboard(shown: true))
+        d.app.buttons["key-Ctrl"].tap()
+        XCTAssertEqual(d.app.buttons["key-Ctrl"].value as? String, "オン")
+        d.app.buttons["key-hide-keyboard"].tap()
+        XCTAssertTrue(waitKeyboard(shown: false))
+        d.terminal.tap()
+        XCTAssertTrue(waitKeyboard(shown: true))
+        XCTAssertEqual(d.app.buttons["key-Ctrl"].value as? String, "オフ")
+    }
+
+    private func waitKeyboard(shown: Bool, timeout: TimeInterval = 5) -> Bool {
+        let p = NSPredicate(format: shown ? "count > 0" : "count == 0")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: d.app.keyboards)], timeout: timeout) == .completed
+    }
+
+    nonisolated private func rows(in text: String) -> Int? {
+        guard let r = text.range(of: #"rows-(\d+)-end"#, options: .regularExpression) else { return nil }
+        return Int(text[r].dropFirst(5).dropLast(4))
+    }
+
     nonisolated private func cols(in text: String) -> Int? {
         guard let r = text.range(of: #"cols-(\d+)-end"#, options: .regularExpression) else { return nil }
         return Int(text[r].dropFirst(5).dropLast(4))
