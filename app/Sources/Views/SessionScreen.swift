@@ -153,7 +153,7 @@ struct SessionScreen: View {
             Button { tab = .ticket } label: {
                 HStack {
                     Image(systemName: "ticket")
-                    Text(session.view?.symptom ?? "").lineLimit(1)
+                    Text(CodeSpan.plainText(session.view?.symptom ?? "")).lineLimit(1)
                     Spacer()
                 }
                 .font(.caption)
@@ -178,22 +178,23 @@ struct SessionScreen: View {
 /// チケット側（件名・項目・内容・アクティビティ）
 struct TicketDetail: View {
     let session: ActiveSession
+    @State private var copied = 0
 
     var body: some View {
         List {
             Section {
                 Text(session.ticket.title).font(.title3.bold())
                 chips
-                Text(session.view?.symptom ?? "")
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("symptom")
+                CommandText(text: session.view?.symptom ?? "", textID: "symptom", buttonIDPrefix: "copy-symptom",
+                            selectable: true) { copied += 1 }
             }
             Section("アクティビティ") {
                 ForEach(Array(session.activity.enumerated()), id: \.offset) { _, item in
-                    ActivityRow(item: item)
+                    ActivityRow(item: item) { copied += 1 }
                 }
             }
         }
+        .modifier(CopyToast(count: $copied))
     }
 
     private var chips: some View {
@@ -220,6 +221,8 @@ struct TicketDetail: View {
 
 struct ActivityRow: View {
     let item: Activity
+    /// ヒントの行のコマンドをコピーしたとき
+    var onCopy: () -> Void = {}
 
     var body: some View {
         switch item {
@@ -236,8 +239,12 @@ struct ActivityRow: View {
             Label("環境をリセット", systemImage: "arrow.counterclockwise")
                 .accessibilityIdentifier("activity-reset")
         case let .hint(level, text):
-            Label("ヒント \(level): \(text)", systemImage: "lightbulb")
-                .accessibilityIdentifier("activity-hint")
+            Label {
+                CommandText(text: text, lead: "ヒント \(level): ", textID: "activity-hint",
+                            buttonIDPrefix: "copy-activity-hint-\(level)", onCopy: onCopy)
+            } icon: {
+                Image(systemName: "lightbulb")
+            }
         case let .rejected(causes, envOK, causeOK):
             VStack(alignment: .leading, spacing: 4) {
                 Label(causes.joined(separator: " / "), systemImage: "paperplane")
