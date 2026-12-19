@@ -30,11 +30,11 @@ go_runtime:
   license: BSD-3-Clause
   url: https://go.dev/
 
-# go-linux v0.1.1 の THIRD-PARTY.md から書き写した、linuxwasm2go（カーネルと initramfs）の中身。
+# go-linux v0.2.0 の THIRD-PARTY.md から書き写した、linuxwasm2go（カーネルと initramfs）の中身。
 # text は go-linux のモジュールの中のパス。版を上げたら THIRD-PARTY.md を読み直す。
 go_linux:
-  go_linux_version: v0.1.1
-  linuxwasm2go_version: v0.1.0
+  go_linux_version: v0.2.0
+  linuxwasm2go_version: v0.2.0
   items:
     - name: Linux
       version: 7.3.8
@@ -119,11 +119,11 @@ go_linux:
           sha256: 43186959edc87d5c7a1be7b7d2a25efffd22ce5807c7af99067f86f99641bfdf
     # 翻訳の道具（linux-wasm と、その go.mod の wasm2go）と、その出力のモジュール（go.sum の linuxwasm2go と同じ zip）
     - name: linux-wasm
-      version: v0.1.0
+      version: v0.2.0
       files:
-        - name: linux-wasm-18c33057bf480abb2d24b580354e9c5f4eccd8d7.tar.gz
-          url: https://github.com/goccy/linux-wasm/archive/18c33057bf480abb2d24b580354e9c5f4eccd8d7.tar.gz
-          sha256: dca3cfdd0b8e3b76d62a6f8d7750e470e5c88ddb4239a817debf0ef2105b6380
+        - name: linux-wasm-0fbefae85acb42d33fd7a89163335a5b244d0f55.tar.gz
+          url: https://github.com/goccy/linux-wasm/archive/0fbefae85acb42d33fd7a89163335a5b244d0f55.tar.gz
+          sha256: 556688de646efbc175fb8ff39d8b6bb615d26c6e0e2cede55ad47f83d4f0d280
     - name: wasm2go
       version: v0.7.0
       files:
@@ -131,11 +131,11 @@ go_linux:
           url: https://github.com/goccy/wasm2go/archive/2b926281973ab6119988aa07d511504c472cab27.tar.gz
           sha256: 78189a2ad5216170083b2a71809e36cdebc85ef2f1266b6a39dcf6454bb88d91
     - name: linuxwasm2go
-      version: v0.1.0
+      version: v0.2.0
       files:
-        - name: linuxwasm2go-v0.1.0.zip
-          url: https://proxy.golang.org/github.com/goccy/linuxwasm2go/@v/v0.1.0.zip
-          sha256: 93628b8639408d7cbe902aea667e90441374bb6a233ed020bb64356c888ab573
+        - name: linuxwasm2go-v0.2.0.zip
+          url: https://proxy.golang.org/github.com/goccy/linuxwasm2go/@v/v0.2.0.zip
+          sha256: 849ae6d719f441bcf8f5af9f8e667beaaf2a919d0821d4538ad525b5f397f2da
 
 # app/Package.resolved の各パッケージ。linked: true のものは version を書き、版が変わったら読み直す。
 swift:
