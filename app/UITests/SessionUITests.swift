@@ -181,8 +181,11 @@ final class SessionUITests: XCTestCase {
         XCTAssertLessThanOrEqual(before.maxY, hints.frame.minY, "閉じる前からターミナルがヒントのバーに重なっている")
         d.app.buttons["key-hide-keyboard"].tap()
         XCTAssertTrue(waitKeyboard(shown: false), "キーボードが閉じない")
+        // キーボードが消えた後もレイアウトの追従が続くことがあるので、高さが増えるのを待つ
+        let grew = NSPredicate { obj, _ in ((obj as? XCUIElement)?.frame.height ?? 0) > before.height }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: grew, object: d.terminal)], timeout: 5), .completed,
+                       "ターミナルが広がらない")
         let after = d.terminal.frame
-        XCTAssertGreaterThan(after.height, before.height, "ターミナルが広がらない")
         XCTAssertLessThanOrEqual(after.maxY, hints.frame.minY, "閉じた後にターミナルがヒントのバーに重なっている")
         d.terminal.tap()
         XCTAssertTrue(waitKeyboard(shown: true), "タップでキーボードが出ない")
@@ -193,16 +196,19 @@ final class SessionUITests: XCTestCase {
         d.start("INC-2041")
         d.showTerminal()
         d.type("clear; echo rows-$(stty size | cut -d' ' -f1)-end")
-        XCTAssertTrue(d.waitTerminal(contains: "-end"))
+        // 打ったコマンドの行にも「-end」があるので、出力の行数が読めるまで待つ
+        let measured = NSPredicate { obj, _ in self.rows(in: (obj as? XCUIElement)?.value as? String ?? "") != nil }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: measured, object: d.terminal)], timeout: 20), .completed)
         let before = rows(in: d.terminal.value as? String ?? "")
         XCTAssertNotNil(before)
-        d.type("sleep 5; clear; echo rows-$(stty size | cut -d' ' -f1)-end")
+        // 閉じるボタンを押すまでに XCUITest がアプリの落ち着きを待つので、遅い CI でも閉じた後に測れるよう長めに待つ
+        d.type("sleep 10; clear; echo rows-$(stty size | cut -d' ' -f1)-end")
         d.app.buttons["key-hide-keyboard"].tap()
         let p = NSPredicate { obj, _ in
             let r = self.rows(in: (obj as? XCUIElement)?.value as? String ?? "")
             return r != nil && r! > before!
         }
-        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: d.terminal)], timeout: 20), .completed,
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: d.terminal)], timeout: 30), .completed,
                        "行数が増えない（閉じる前 \(before ?? -1)）")
     }
 

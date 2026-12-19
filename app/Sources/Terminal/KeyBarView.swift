@@ -50,11 +50,12 @@ final class KeyBarView: UIInputView {
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: separator.leadingAnchor),
-            separator.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+            separator.widthAnchor.constraint(equalToConstant: 1 / max(traitCollection.displayScale, 1)),
             separator.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             separator.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
             separator.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -4),
-            hide.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            // 横向きの Face ID の機種で、角の丸みやセンサーにかからないようにセーフエリアに合わせる
+            hide.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -4),
             hide.centerYAnchor.constraint(equalTo: centerYAnchor),
             scroll.topAnchor.constraint(equalTo: topAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
