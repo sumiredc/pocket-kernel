@@ -5,7 +5,7 @@ import SwiftUI
 struct HintSheet: View {
     let model: AppModel
     let session: ActiveSession
-    @State private var copied = false
+    @State private var copied = 0
 
     var body: some View {
         let hints = session.view?.hints ?? []
@@ -15,7 +15,7 @@ struct HintSheet: View {
                 ForEach(Array(hints.enumerated()), id: \.offset) { i, text in
                     HStack(alignment: .top) {
                         Text("\(i + 1)").bold().frame(width: 20)
-                        CommandText(text: text, textID: "hint-\(i + 1)", buttonIDPrefix: "copy-hint-\(i + 1)") { copied = true }
+                        CommandText(text: text, textID: "hint-\(i + 1)", buttonIDPrefix: "copy-hint-\(i + 1)") { copied += 1 }
                     }
                 }
                 if hints.count < total {
@@ -32,7 +32,7 @@ struct HintSheet: View {
                     }
                 }
             }
-            .modifier(CopyToast(shown: $copied))
+            .modifier(CopyToast(count: $copied))
             .navigationTitle("ヒント \(hints.count)/\(total)")
             .navigationBarTitleDisplayMode(.inline)
         }

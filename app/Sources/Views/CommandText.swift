@@ -42,12 +42,12 @@ struct CommandText: View {
         }
     }
 
-    // 地の文はそのまま、コードは等幅で出す。バッククォートは出さない
+    // 地の文はそのまま、コードは等幅で出す（大きさは親のフォントを引き継ぐ）。バッククォートは出さない
     private var styled: Text {
         CodeSpan.split(text).reduce(Text(lead)) { acc, seg in
             switch seg {
-            case let .plain(s): acc + Text(s)
-            case let .code(display, _): acc + Text(display).font(.body.monospaced())
+            case let .plain(s): Text("\(acc)\(Text(s))")
+            case let .code(display, _): Text("\(acc)\(Text(display).monospaced())")
             }
         }
     }
@@ -72,10 +72,12 @@ struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        // 幅の提案が無いか無限なら、1 行に並べた幅を返す
+        let limit = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let rows = arrange(width: limit ?? .infinity, subviews: subviews)
         let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
         let width = rows.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? width, height: height)
+        return CGSize(width: limit ?? width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -97,7 +99,7 @@ struct FlowLayout: Layout {
         var rows: [Row] = []
         var row = Row()
         for i in subviews.indices {
-            let size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let size = subviews[i].sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
             let w = min(size.width, width)
             if !row.indices.isEmpty && row.width + spacing + w > width {
                 rows.append(row)
@@ -114,17 +116,18 @@ struct FlowLayout: Layout {
 
 /// コピーしたことを画面の上に短く出す。ボタンを置いた画面（チケット側・ヒントのシート）がそれぞれ持つ。
 /// 対応画面の Toast はシートの上に出ないため
+/// 出している間にもう一度コピーしたら、そこから出し直す
 struct CopyToast: ViewModifier {
-    @Binding var shown: Bool
+    @Binding var count: Int
 
     // List に直接 overlay を付けると、中の要素が UI テストと VoiceOver から見えないので、外側の ZStack に重ねる
     func body(content: Content) -> some View {
         ZStack { content }.overlay(alignment: .top) {
-            if shown {
+            if count > 0 {
                 Toast(text: "コピーしました")
-                    .task {
+                    .task(id: count) {
                         try? await Task.sleep(for: .seconds(1.5))
-                        shown = false
+                        if !Task.isCancelled { count = 0 }
                     }
             }
         }

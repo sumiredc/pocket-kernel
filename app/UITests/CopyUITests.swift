@@ -55,7 +55,10 @@ final class CopyUITests: XCTestCase {
         XCTAssertTrue(screen.hasSuffix(cmd), "貼った後に実行されている（最後の行がコマンドで終わらない）: \(screen.suffix(200))")
     }
 
-    private var toast: XCUIElement { d.app.descendants(matching: .any)["toast"].firstMatch }
+    // 識別子 toast はリセットの知らせと同じなので、文でも見分ける
+    private var toast: XCUIElement {
+        d.app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'toast' AND label == 'コピーしました'")).firstMatch
+    }
 
     /// 「コピーしました」は短い間しか出ない。waitForExistence は最初の確認まで約 1 秒空くので、まず今あるかを見る
     private func toastShown() -> Bool {

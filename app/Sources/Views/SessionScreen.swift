@@ -178,7 +178,7 @@ struct SessionScreen: View {
 /// チケット側（件名・項目・内容・アクティビティ）
 struct TicketDetail: View {
     let session: ActiveSession
-    @State private var copied = false
+    @State private var copied = 0
 
     var body: some View {
         List {
@@ -186,15 +186,15 @@ struct TicketDetail: View {
                 Text(session.ticket.title).font(.title3.bold())
                 chips
                 CommandText(text: session.view?.symptom ?? "", textID: "symptom", buttonIDPrefix: "copy-symptom",
-                            selectable: true) { copied = true }
+                            selectable: true) { copied += 1 }
             }
             Section("アクティビティ") {
                 ForEach(Array(session.activity.enumerated()), id: \.offset) { _, item in
-                    ActivityRow(item: item) { copied = true }
+                    ActivityRow(item: item) { copied += 1 }
                 }
             }
         }
-        .modifier(CopyToast(shown: $copied))
+        .modifier(CopyToast(count: $copied))
     }
 
     private var chips: some View {
