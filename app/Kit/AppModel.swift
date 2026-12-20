@@ -23,6 +23,13 @@ public enum ReportOutcome: Equatable, Sendable {
 }
 
 /// 結果の画面に出すもの（PRD UC-6）。Review に無い値は、対応 1 件の側が持っていたものを足す。
+/// 起動前の画面に出すチケット（PRD UC-2）。view は環境を起動せずにコアが具体化した内容
+public struct TicketPreview: Equatable, Sendable {
+    public let ticket: TicketSummary
+    public let seed: Int64
+    public let view: SessionView
+}
+
 public struct ResultState: Equatable, Sendable {
     public let review: Review
     public let ticket: TicketSummary
@@ -72,6 +79,8 @@ public final class ActiveSession: Identifiable {
 public enum SelectOutcome: Equatable, Sendable {
     /// 対応中のチケットを選んだので、続きに戻った
     case resumed
+    /// 環境を起動せずに、起動前の画面を開いた（PRD UC-2）
+    case preview
     /// 別のチケットが対応中。破棄してよいかを利用者に確かめる
     case confirmDiscard
     case started
@@ -103,10 +112,15 @@ public final class AppModel {
     public private(set) var saved: SavedState
     /// 対応中の 1 件
     public private(set) var session: ActiveSession?
+    /// 起動前の画面に出しているチケット（PRD UC-2）。開いたときに seed を決め、開始ではその seed で起動する。
+    /// 起動が成功するまでは対応中ではないので、session とは別に持つ（一覧の状態や中断の行に影響させない）
+    public private(set) var preview: TicketPreview?
     /// 起動中のチケット（起動中の画面に対象ホストを出す）
     public private(set) var booting: TicketSummary?
-    /// 対応画面を開いているか
-    public var isSessionPresented = false
+    /// 対応画面（起動前の画面を含む）を開いているか。閉じたら起動前のチケットを捨てる
+    public var isSessionPresented = false {
+        didSet { if !isSessionPresented { preview = nil } }
+    }
     /// 結果の画面（解決・ギブアップの後）
     public var result: ResultState?
     public var notice: Notice?
@@ -184,20 +198,48 @@ public final class AppModel {
 
     // MARK: - 対応を始める（PRD UC-2）
 
-    /// 一覧でチケットを選んだ。
+    /// 一覧でチケットを選んだ。対応中のチケットなら続きに戻り、それ以外は環境を起動せずに起動前の画面を開く。
+    /// 何も保存しない（対応中・中断の記録は、開始が成功したときに書く）
     @discardableResult
     public func select(_ ticket: TicketSummary) async -> SelectOutcome {
-        guard !isBusy else { return .failed }
-        if let session {
-            if session.ticket.id == ticket.id {
-                isSessionPresented = true
-                return .resumed
-            }
-            return .confirmDiscard
+        guard !isBusy, let core else { return .failed }
+        if let session, session.ticket.id == ticket.id {
+            isSessionPresented = true
+            return .resumed
         }
+        let seed = randomSeed()
+        do {
+            let view = try await runner.run { try core.preview(ticketID: ticket.id, seed: seed) }
+            preview = TicketPreview(ticket: ticket, seed: seed, view: view)
+            // 前の結果が残っていると、対応画面のページに結果の画面が出てしまう
+            result = nil
+            isSessionPresented = true
+            return .preview
+        } catch {
+            notice = .startFailed(error.localizedDescription)
+            return .failed
+        }
+    }
+
+    /// 起動前の画面の「対応を開始」。別のチケットが対応中なら、破棄してよいかを確かめる。
+    /// 起動に失敗したら、起動前の画面のまま知らせる（読んでいた内容から離れないため）
+    @discardableResult
+    public func startPreview() async -> SelectOutcome {
+        guard !isBusy, let p = preview else { return .failed }
+        if session != nil { return .confirmDiscard }
         operating = true
         defer { operating = false }
-        return await start(ticket, seed: nil)
+        return await start(p.ticket, seed: p.seed, keepPreviewOnFailure: true)
+    }
+
+    /// 起動前の画面で破棄を了承した: 対応中の環境を破棄してから、開いたときの seed で起動する。
+    @discardableResult
+    public func discardAndStartPreview() async -> SelectOutcome {
+        guard !isBusy, let p = preview else { return .failed }
+        operating = true
+        defer { operating = false }
+        await discardCurrent()
+        return await start(p.ticket, seed: p.seed, keepPreviewOnFailure: true)
     }
 
     /// 破棄を了承した: 対応中の環境を破棄してから、新しい環境を起動する。
@@ -225,7 +267,7 @@ public final class AppModel {
         saved = store.state
     }
 
-    private func start(_ ticket: TicketSummary, seed: Int64?) async -> SelectOutcome {
+    private func start(_ ticket: TicketSummary, seed: Int64?, keepPreviewOnFailure: Bool = false) async -> SelectOutcome {
         guard let core else { return .failed }
         let seed = seed ?? randomSeed()
         let s = ActiveSession(ticket: ticket, seed: seed, terminal: makeTerminal())
@@ -249,6 +291,8 @@ public final class AppModel {
             saved = store.state
             // 前の結果が残っていると、対応画面のページに結果の画面が出てしまう
             result = nil
+            // 起動前の画面を残すと、対応画面より先に選ばれて出続ける
+            preview = nil
             isSessionPresented = true
             return .started
         } catch {
@@ -256,7 +300,7 @@ public final class AppModel {
             // 何も保存しない。どのチケットの状態も変わらない（PRD UC-2）
             pending = nil
             booting = nil
-            isSessionPresented = false
+            if !keepPreviewOnFailure { isSessionPresented = false }
             notice = .startFailed(error.localizedDescription)
             return .failed
         }

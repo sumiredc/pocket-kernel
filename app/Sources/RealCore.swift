@@ -25,6 +25,10 @@ final class RealCore: CoreService, @unchecked Sendable {
         try decode(call { core.listTicketsJSON($0) })
     }
 
+    func preview(ticketID: String, seed: Int64) throws -> SessionView {
+        try decode(call { core.previewJSON(ticketID, seed: seed, error: $0) })
+    }
+
     func start(ticketID: String, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
         try decode(call { core.start(ticketID, seed: seed, rows: rows, cols: cols, out_: OutputAdapter(events), error: $0) })
     }

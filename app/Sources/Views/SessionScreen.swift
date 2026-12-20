@@ -26,7 +26,7 @@ struct SessionScreen: View {
             .accessibilityIdentifier("session-tabs")
             switch tab {
             case .ticket:
-                TicketDetail(session: session)
+                TicketDetail(ticket: session.ticket, symptom: session.view?.symptom ?? "", activity: session.activity)
             case .terminal:
                 terminal
             }
@@ -159,21 +159,26 @@ struct SessionScreen: View {
     }
 }
 
-/// チケット側（件名・項目・内容・アクティビティ）
-struct TicketDetail: View {
-    let session: ActiveSession
+/// チケット側（件名・項目・内容・アクティビティ）。起動前の画面（PreviewScreen）でも使う
+struct TicketDetail<Footer: View>: View {
+    let ticket: TicketSummary
+    let symptom: String
+    let activity: [Activity]
+    /// 内容の後に置くもの（起動前の画面の「対応を開始」）
+    @ViewBuilder var footer: () -> Footer
     @State private var copied = 0
 
     var body: some View {
         List {
             Section {
-                Text(session.ticket.title).font(.title3.bold())
+                Text(ticket.title).font(.title3.bold())
                 chips
-                CommandText(text: session.view?.symptom ?? "", textID: "symptom", buttonIDPrefix: "copy-symptom",
+                CommandText(text: symptom, textID: "symptom", buttonIDPrefix: "copy-symptom",
                             selectable: true) { copied += 1 }
             }
+            footer()
             Section("アクティビティ") {
-                ForEach(Array(session.activity.enumerated()), id: \.offset) { _, item in
+                ForEach(Array(activity.enumerated()), id: \.offset) { _, item in
                     ActivityRow(item: item) { copied += 1 }
                 }
             }
@@ -182,7 +187,7 @@ struct TicketDetail: View {
     }
 
     private var chips: some View {
-        let t = session.ticket
+        let t = ticket
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
                 HStack(spacing: 4) { DifficultyBars(difficulty: t.difficulty); Text(t.difficulty.name) }
@@ -200,6 +205,12 @@ struct TicketDetail: View {
 
     private func targetLabel(_ m: [Int]) -> String {
         m.count == 2 ? "\(m[0])〜\(m[1])分" : ""
+    }
+}
+
+extension TicketDetail where Footer == EmptyView {
+    init(ticket: TicketSummary, symptom: String, activity: [Activity]) {
+        self.init(ticket: ticket, symptom: symptom, activity: activity) { EmptyView() }
     }
 }
 

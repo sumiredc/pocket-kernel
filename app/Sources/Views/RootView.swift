@@ -38,6 +38,9 @@ struct RootView: View {
                             // 別の画面を present すると、その present が落ちることがあるため
                             if let result = model.result {
                                 ResultScreen(model: model, result: result)
+                            } else if let preview = model.preview {
+                                // 別のチケットが対応中でも、開いたチケットの起動前の画面を出す
+                                PreviewScreen(model: model, preview: preview)
                             } else if let session = model.session {
                                 SessionScreen(model: model, session: session)
                             }

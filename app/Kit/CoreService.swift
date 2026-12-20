@@ -5,6 +5,8 @@ import Foundation
 /// どのメソッドも完了まで戻らないので、メインスレッドから呼ばない（docs/design.md 3 章）。
 public protocol CoreService: AnyObject, Sendable {
     func listTickets() throws -> [TicketSummary]
+    /// 環境を起動せずに、seed で具体化した内容を返す（起動前の画面、PRD UC-2）。どの状態でも呼べる
+    func preview(ticketID: String, seed: Int64) throws -> SessionView
     func start(ticketID: String, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView
     func session() throws -> SessionView
     func writeInput(_ data: Data) throws

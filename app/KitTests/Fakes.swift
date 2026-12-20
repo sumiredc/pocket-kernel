@@ -22,6 +22,18 @@ final class FakeCore: CoreService, @unchecked Sendable {
 
     func listTickets() throws -> [TicketSummary] { tickets }
 
+    var previewError: Error?
+
+    /// preview は VM を使わないので calls には入れず、別に記録する（calls は環境の操作の順を見るため）
+    private var _previews: [String] = []
+    var previews: [String] { lock.withLock { _previews } }
+
+    func preview(ticketID: String, seed: Int64) throws -> SessionView {
+        lock.withLock { _previews.append("\(ticketID) \(seed)") }
+        if let previewError { throw previewError }
+        return Fixtures.view(ticketID, seed: seed)
+    }
+
     func start(ticketID: String, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
         record("start \(ticketID) \(seed)")
         lock.withLock {
@@ -189,4 +201,14 @@ func readState(_ url: URL) -> SavedState? {
 func writeState(_ state: SavedState, to url: URL) {
     try! FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try! JSONEncoder().encode(state).write(to: url)
+}
+
+extension AppModel {
+    /// 一覧で選び、起動前の画面で「対応を開始」を押す（PRD UC-2）。対応中のチケットなら続きに戻るだけ
+    @discardableResult
+    func open(_ ticket: TicketSummary) async -> SelectOutcome {
+        let outcome = await select(ticket)
+        guard outcome == .preview else { return outcome }
+        return await startPreview()
+    }
 }
