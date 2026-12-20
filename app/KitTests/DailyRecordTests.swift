@@ -39,6 +39,15 @@ final class DailyRecordTests: XCTestCase {
         XCTAssertEqual(r.total, 8, "解決した回数は件数の合計")
     }
 
+    func testStreakAcrossDaylightSavingChange() {
+        var ny = Calendar(identifier: .gregorian)
+        ny.timeZone = TimeZone(identifier: "America/New_York")!
+        let today = ny.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 12))!
+        let r = DailyRecord(counts: ["2026-03-07": 1, "2026-03-08": 1, "2026-03-09": 1], today: today, calendar: ny)
+        XCTAssertEqual(r.currentStreak, 3, "夏時間の切り替え（3 月 8 日）をまたいでも続く")
+        XCTAssertEqual(r.longestStreak, 3)
+    }
+
     func testWeeksEndWithThisWeekAndFollowFirstWeekday() {
         let r = DailyRecord(counts: ["2026-12-20": 4], today: day(22), calendar: cal, weekCount: 2)
         XCTAssertEqual(r.weeks.count, 2)

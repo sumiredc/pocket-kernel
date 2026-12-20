@@ -50,7 +50,8 @@ public final class StateStore {
 
     /// url のファイルを読む。無い・読めないときは空から始める。
     /// now と calendar は、解決した日を決めるのに使う（テストで日付を固定するため外から渡せる）。
-    public init(url: URL, now: @escaping () -> Date = Date.init, calendar: Calendar = .current) {
+    /// 既定の autoupdatingCurrent は、起動した後に端末のタイムゾーンが変わっても追従する（.current は作った時点のまま）。
+    public init(url: URL, now: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent) {
         self.url = url
         self.now = now
         self.calendar = calendar

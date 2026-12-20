@@ -80,6 +80,10 @@ final class StateTests: XCTestCase {
         let url = tempStateURL()
         StateStore(url: url, now: { earlyMorning }, calendar: tokyo()).finished(ticket: "A", resolved: true)
         XCTAssertEqual(readState(url)?.daily, ["2026-12-21": 1])
+        // テストを走らせる機械のタイムゾーンによらず、渡したカレンダーで決まる
+        var honolulu = Calendar(identifier: .gregorian)
+        honolulu.timeZone = TimeZone(identifier: "Pacific/Honolulu")!
+        XCTAssertEqual(DayKey(earlyMorning, calendar: honolulu).text, "2026-12-20")
         // 和暦のカレンダーでも、保存する文字列は西暦
         var japanese = Calendar(identifier: .japanese)
         japanese.timeZone = TimeZone(identifier: "Asia/Tokyo")!

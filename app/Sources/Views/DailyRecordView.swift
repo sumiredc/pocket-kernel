@@ -7,7 +7,8 @@ struct DailyRecordView: View {
 
     var body: some View {
         // 画面を開いた時点の日付で並べる。開いたまま日付をまたいでも並びは変えない
-        let record = DailyRecord(counts: counts, today: Date(), calendar: .current)
+        let today = Date()
+        let record = DailyRecord(counts: counts, today: today, calendar: .autoupdatingCurrent)
         List {
             Section {
                 HStack(spacing: 0) {
@@ -17,7 +18,7 @@ struct DailyRecordView: View {
                 }
             }
             Section {
-                Grass(record: record)
+                Grass(record: record, today: today)
                     .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
             } footer: {
                 legend
@@ -36,7 +37,7 @@ struct DailyRecordView: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name) \(value)")
+        .accessibilityLabel(name)
         .accessibilityValue(value)
         .accessibilityIdentifier(id)
     }
@@ -56,6 +57,7 @@ struct DailyRecordView: View {
 /// 週ごとの列を横に並べた草。開いたときは今週（右端）が見える
 private struct Grass: View {
     let record: DailyRecord
+    let today: Date
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -63,7 +65,7 @@ private struct Grass: View {
                 HStack(alignment: .top, spacing: 3) {
                     ForEach(Array(record.weeks.enumerated()), id: \.offset) { i, week in
                         VStack(spacing: 3) {
-                            ForEach(week) { day in GrassCell(day: day) }
+                            ForEach(week) { day in GrassCell(day: day, today: today) }
                         }
                         .id(i)
                     }
@@ -76,6 +78,7 @@ private struct Grass: View {
 
 private struct GrassCell: View {
     let day: DailyRecord.Day
+    let today: Date
 
     static func square(level: Int) -> some View {
         RoundedRectangle(cornerRadius: 2)
@@ -90,7 +93,7 @@ private struct GrassCell: View {
             let name = "\(day.date.formatted(.dateTime.month().day())) \(day.count) 件"
             Self.square(level: day.level)
                 .named(name)
-                .accessibilityIdentifier(Calendar.current.isDateInToday(day.date) ? "day-today" : "day-\(day.key)")
+                .accessibilityIdentifier(Calendar.autoupdatingCurrent.isDate(day.date, inSameDayAs: today) ? "day-today" : "day-\(day.key)")
         }
     }
 }
