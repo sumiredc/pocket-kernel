@@ -52,7 +52,6 @@ struct TicketListView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("チケット")
-        .searchable(text: $model.filter.query, prompt: "検索")
         .toolbar {
             ToolbarItemGroup(placement: .topBarLeading) {
                 progress

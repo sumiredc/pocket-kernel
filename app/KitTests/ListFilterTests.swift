@@ -1,7 +1,7 @@
 import XCTest
 @testable import PocketKernelKit
 
-/// 一覧の切り替え・絞り込み・検索・並べ替え（PRD UC-1、4 章）。
+/// 一覧の切り替え・絞り込み・並べ替え（PRD UC-1、4 章）。
 final class ListFilterTests: XCTestCase {
     let tickets = Fixtures.tickets
     let status: (String) -> TicketStatus = { $0 == "INC-2087" ? .resolved : .new }
@@ -13,7 +13,6 @@ final class ListFilterTests: XCTestCase {
         XCTAssertEqual(f.scope, .open)
         XCTAssertNil(f.difficulty)
         XCTAssertNil(f.genre)
-        XCTAssertEqual(f.query, "")
         XCTAssertEqual(f.sort, .newest)
     }
 
@@ -36,17 +35,6 @@ final class ListFilterTests: XCTestCase {
         f.difficulty = nil
         f.genre = .network
         XCTAssertEqual(ids(f), ["INC-2087"])
-    }
-
-    func testSearchMatchesIdTitleHostReporter() {
-        var f = ListFilter()
-        f.scope = .all
-        for (q, want) in [("2041", "INC-2041"), ("ディスク", "INC-2113"), ("APP-01", "INC-2087"), ("佐藤", "INC-2087")] {
-            f.query = q
-            XCTAssertEqual(ids(f), [want], q)
-        }
-        f.query = "存在しない"
-        XCTAssertEqual(ids(f), [])
     }
 
     func testSortNewestThenDifficultyWithIdTieBreak() {
