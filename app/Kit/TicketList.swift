@@ -33,25 +33,19 @@ public struct ListFilter: Equatable, Sendable {
     public var scope: StatusScope = .open
     public var difficulty: Difficulty?
     public var genre: Genre?
-    public var query = ""
     public var sort: SortOrder = .newest
 
     public init() {}
 
-    /// 適用中の絞り込みの数（状態の切り替えと検索は数えない）
+    /// 適用中の絞り込みの数（状態の切り替えは数えない）
     public var activeConditionCount: Int { (difficulty == nil ? 0 : 1) + (genre == nil ? 0 : 1) }
 
     /// 条件に合うものを並べて返す。
     public func apply(_ tickets: [TicketSummary], status: (String) -> TicketStatus) -> [TicketSummary] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let items = tickets.filter { t in
             guard Self.matches(scope, status(t.id)) else { return false }
             if let difficulty, t.difficulty != difficulty { return false }
             if let genre, t.genre != genre.rawValue { return false }
-            if !q.isEmpty {
-                let text = "\(t.id) \(t.title) \(t.host) \(t.reporter)".lowercased()
-                if !text.contains(q) { return false }
-            }
             return true
         }
         return items.sorted { a, b in

@@ -488,7 +488,7 @@ flowchart LR
 - チケットのデータは一覧に入れない。アプリのコードとは別のライセンスにする方針のため（2.5）
 - CI では、イメージのジョブが毎回 `licenses.json` を作り、Alpine の件数を `apk-installed` の `P:` の行数と突き合わせ、成果物にする。iOS のジョブはそれを受け取ってからビルドとテストをする
 - **アプリへの同梱:** `project.yml` の `postCompileScripts` で `build/licenses.json` を同梱リソースにコピーする。無いとき、Release と Measure の構成ではビルドを止め（一覧の無いアプリを配らない）、Debug では通して、画面に作り方を出す
-- **ライセンスの画面:** チケットの一覧のツールバーから開く。分類ごとの一覧 → 1 件でライセンス文とソースの入手先
+- **ライセンスの画面:** チケットの一覧の最後の行から開く。対応の最中には使わない導線なので、ツールバーには置かない。分類ごとの一覧 → 1 件でライセンス文とソースの入手先
 - **リリースの URL:** `https://github.com/sumiredc/pocket-kernel/releases/tag/v<CFBundleShortVersionString>-<CFBundleVersion>` を、アプリが自分の版から組み立てる。TestFlight では同じ版のままビルド番号だけを上げて配れるので、版だけのタグでは別のバイナリが同じタグを指してしまうため。版は `project.yml` のプロジェクト全体の `MARKETING_VERSION` と `CURRENT_PROJECT_VERSION`
 - **計測のビルドは例外:** `Measure` の構成のビルド（`--measure`）は、ビルド番号が `<ビルド番号>.<MB>` で、タグと一致しない。計測の画面だけを出し、ライセンスの画面は出さないので、存在しないタグのリンクは出ない。`licenses.json` は同梱する。バイナリはタグのコミットのソースから、構成とゲストのメモリの値だけを変えて作るもので、ソースはそのタグのリリースにある。配る先は TestFlight の内部テスターだけ
 

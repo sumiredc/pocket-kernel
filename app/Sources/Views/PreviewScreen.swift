@@ -14,10 +14,16 @@ struct PreviewScreen: View {
             activity: [.filed(reporter: preview.ticket.reporter, source: preview.ticket.source, receivedMinutes: preview.ticket.receivedMinutes)]
         ) {
             Section {
+                // この行（余白なしの行に置いた横幅いっぱいのボタン）では、Label の既定の見た目だとアイコンが消え、
+                // その幅だけ文字が中央からずれた。アイコンと文字を出す見た目を明示する
                 Button { Task { await start() } } label: {
-                    Label("対応を開始", systemImage: "play.fill").frame(maxWidth: .infinity)
+                    Label("対応を開始", systemImage: "play.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(model.isBusy)
                 .accessibilityIdentifier("start-session")
                 .listRowInsets(EdgeInsets())
