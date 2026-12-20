@@ -40,10 +40,18 @@ struct TicketListView: View {
                     }
                 }
             }
+            // 対応の最中には使わない導線なので、ツールバーではなく一覧の最後に小さく置く
+            Section {
+                NavigationLink { LicenseListView() } label: {
+                    Label("ライセンス", systemImage: "doc.text")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("licenses")
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("チケット")
-        .searchable(text: $model.filter.query, prompt: "検索")
         .toolbar {
             ToolbarItemGroup(placement: .topBarLeading) {
                 progress
@@ -53,10 +61,6 @@ struct TicketListView: View {
                 }
                 .named("記録")
                 .accessibilityIdentifier("daily-record")
-                NavigationLink { LicenseListView() } label: {
-                    Label("ライセンス", systemImage: "doc.text")
-                }
-                .accessibilityIdentifier("licenses")
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 filterMenu
@@ -74,13 +78,17 @@ struct TicketListView: View {
     private var progress: some View {
         let total = model.tickets.count
         let done = model.resolvedCount
-        return Gauge(value: Double(done), in: 0...Double(max(total, 1))) {
-            Text("解決")
-        } currentValueLabel: {
-            Text("\(done)/\(total)").font(.caption2)
+        // Gauge の円は縮めても元の大きさの場所を取り、ツールバーが太くなるので、決まった大きさの輪を描く
+        return ZStack {
+            Circle().stroke(.quaternary, lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: Double(done) / Double(max(total, 1)))
+                .stroke(.tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Text("\(done)/\(total)").font(.system(size: 9, weight: .semibold)).monospacedDigit()
         }
-        .gaugeStyle(.accessoryCircularCapacity)
-        .scaleEffect(0.6)
+        .frame(width: 30, height: 30)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("解決 \(done) / \(total)")
         .accessibilityIdentifier("progress")
     }

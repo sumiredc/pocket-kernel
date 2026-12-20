@@ -30,6 +30,9 @@ final class SessionUITests: SessionTestCase {
         XCTAssertFalse(d.app.segmentedControls["session-tabs"].exists, "起動前にターミナルへ切り替えられる")
         XCTAssertFalse(d.app.buttons["reset"].exists)
         XCTAssertFalse(d.app.buttons["hints"].exists)
+        let start = d.app.buttons["start-session"]
+        XCTAssertEqual(start.label, "対応を開始", "読み上げの名前にアイコンの名前が混ざらない")
+        XCTAssertGreaterThanOrEqual(start.frame.height, 44, "押しやすい高さ")
         d.backToList()
         XCTAssertEqual(d.status("INC-2041"), "新規", "開いて戻っただけでは状態が変わらない")
         d.start("INC-2041")
