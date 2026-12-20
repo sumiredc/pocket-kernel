@@ -2,7 +2,7 @@ import PocketKernelKit
 import SwiftUI
 import UIKit
 
-/// チケットの文を出し、バッククォートで囲んだコマンドと地の文のパス・URL をコピーのボタンにして下に並べる（PRD UC-2・UC-3、docs/design.md 2.1）。
+/// チケットの文を出し、バッククォートで囲んだコマンドと地の文のパス・URL をコピーのボタンにして下に並べる（PRD UC-2・UC-3・UC-6、docs/design.md 2.1）。
 /// 文の中の一部のタップは指で押せる大きさにできないので、ボタンは文の下に折り返して並べる。
 struct CommandText: View {
     let text: String
@@ -42,14 +42,21 @@ struct CommandText: View {
         }
     }
 
-    // 地の文はそのまま、コードは等幅で出す（大きさは親のフォントを引き継ぐ）。バッククォートは出さない
+    // 地の文はそのまま、コードは等幅に背景色を付けて出す（大きさは親のフォントを引き継ぐ）。バッククォートは出さない。
+    // 部分ごとの背景色は Text の修飾子では付けられないので、AttributedString の属性で付ける
     private var styled: Text {
         CodeSpan.split(text).reduce(Text(lead)) { acc, seg in
             switch seg {
             case let .plain(s): Text("\(acc)\(Text(s))")
-            case let .code(display, _): Text("\(acc)\(Text(display).monospaced())")
+            case let .code(display, _): Text("\(acc)\(Text(Self.code(display)).monospaced())")
             }
         }
+    }
+
+    private static func code(_ s: String) -> AttributedString {
+        var a = AttributedString(s)
+        a.backgroundColor = Color(.tertiarySystemFill)
+        return a
     }
 
     private func copy(_ cmd: String) {
@@ -114,7 +121,7 @@ struct FlowLayout: Layout {
     }
 }
 
-/// コピーしたことを画面の上に短く出す。ボタンを置いた画面（チケット側・ヒントのシート）がそれぞれ持つ。
+/// コピーしたことを画面の上に短く出す。ボタンを置いた画面（チケット側・ヒントのシート・結果画面）がそれぞれ持つ。
 /// 対応画面の Toast はシートの上に出ないため
 /// 出している間にもう一度コピーしたら、そこから出し直す
 struct CopyToast: ViewModifier {

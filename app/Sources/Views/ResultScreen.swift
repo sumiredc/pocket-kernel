@@ -5,6 +5,7 @@ import SwiftUI
 struct ResultScreen: View {
     let model: AppModel
     let result: ResultState
+    @State private var copied = 0
 
     var body: some View {
         List {
@@ -33,10 +34,23 @@ struct ResultScreen: View {
                     }
                 }
                 Section("解説") {
-                    Text(result.review.explanation).accessibilityIdentifier("explanation")
+                    CommandText(text: result.review.explanation, textID: "explanation",
+                                buttonIDPrefix: "copy-explanation", selectable: true) { copied += 1 }
                 }
                 Section("模範的な手順") {
-                    Text(result.review.steps).font(.callout.monospaced()).accessibilityIdentifier("steps")
+                    // 識別子の N は表示の順番（チケットに書いた番号ではない）。番号の無い手順は「・」で示す
+                    ForEach(Array(Step.parse(result.review.steps).enumerated()), id: \.offset) { i, step in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(step.number.map { "\($0)." } ?? "・")
+                                .font(.callout.monospacedDigit().bold())
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 22, alignment: .trailing)
+                                .accessibilityHidden(step.number == nil)
+                            CommandText(text: step.text, textID: "step-\(i + 1)",
+                                        buttonIDPrefix: "copy-step-\(i + 1)", selectable: true) { copied += 1 }
+                                .font(.callout)
+                        }
+                    }
                 }
                 Section("入力したコマンド") {
                     if result.review.history.isEmpty {
@@ -65,5 +79,6 @@ struct ResultScreen: View {
                 .accessibilityIdentifier("result-back-to-list")
             }
             .navigationBarBackButtonHidden()
+            .modifier(CopyToast(count: $copied))
     }
 }
