@@ -4,7 +4,6 @@
 #
 #   scripts/ci-ui-diagnostics.sh record <dir>                 # 止められるまで、数秒おきに記録する（裏で動かす）
 #   scripts/ci-ui-diagnostics.sh collect <dir> <udid> <start>  # <start>（エポック秒）から今までのログを集める
-#     <udid> に - を渡すと、シミュレータの中のログは集めない（並列のテストは複製のシミュレータで動き、終わると消されるため）
 #
 # 記録の読み方は、CI のワークフローの UI tests の手順のコメントにある。
 set -u
@@ -46,13 +45,9 @@ record)
       echo "--- sysctl"
       sysctl vm.swapusage vm.loadavg kern.memorystatus_vm_pressure_level 2>&1
       echo "--- app threads"
-      # UI テストはテストごとにアプリを起動し直し、並列では複数のアプリが同時に動くので、pid は毎回すべて引き直す
-      pids=$(pgrep -f 'PocketKernel\.app/PocketKernel( |$)' || true)
-      if [ -n "$pids" ]; then
-        for pid in $pids; do ps -M -p "$pid" 2>&1; done
-      else
-        echo "(アプリは動いていない)"
-      fi
+      # UI テストはテストごとにアプリを起動し直すので、pid は毎回引き直す
+      pid=$(pgrep -n -f 'PocketKernel\.app/PocketKernel( |$)' || true)
+      if [ -n "$pid" ]; then ps -M -p "$pid" 2>&1; else echo "(アプリは動いていない)"; fi
       echo "--- top"
       # 1 回目の %CPU は正しくないので、2 回目だけを残す
       top -l 2 -s 1 -o cpu -n 12 -stats pid,command,cpu,time,mem 2>&1 | awk '/^Processes:/ { n++ } n == 2'
@@ -67,21 +62,17 @@ collect)
   to=$(date '+%Y-%m-%d %H:%M:%S')
   # アプリは何もログを出さないので、シミュレータ全体を残す。xcodebuild は終わるとシミュレータを止めるが、
   # ログはシミュレータの中に残っているので、起動し直して読む
-  if [ "$udid" = - ]; then
-    echo "並列のテストなので、シミュレータの中のログは集めなかった" > "$dir/simulator.log.skipped"
+  booted=yes
+  if ! xcrun simctl list devices booted | grep -q "$udid"; then
+    booted=no
+    limit 180 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
+  fi
+  if xcrun simctl list devices booted | grep -q "$udid"; then
+    limit 300 xcrun simctl spawn "$udid" log show --style compact --start "$from" --end "$to" > "$dir/simulator.log" 2>&1
+    gzip -f "$dir/simulator.log"
+    [ "$booted" = yes ] || xcrun simctl shutdown "$udid" > /dev/null 2>&1
   else
-    booted=yes
-    if ! xcrun simctl list devices booted | grep -q "$udid"; then
-      booted=no
-      limit 180 xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
-    fi
-    if xcrun simctl list devices booted | grep -q "$udid"; then
-      limit 300 xcrun simctl spawn "$udid" log show --style compact --start "$from" --end "$to" > "$dir/simulator.log" 2>&1
-      gzip -f "$dir/simulator.log"
-      [ "$booted" = yes ] || xcrun simctl shutdown "$udid" > /dev/null 2>&1
-    else
-      echo "シミュレータを起動できなかったので、シミュレータのログは集めなかった" > "$dir/simulator.log.skipped"
-    fi
+    echo "シミュレータを起動できなかったので、シミュレータのログは集めなかった" > "$dir/simulator.log.skipped"
   fi
   limit 120 log show --style compact --start "$from" --end "$to" \
     --predicate 'process == "testmanagerd" OR process == "CoreSimulatorService" OR subsystem BEGINSWITH "com.apple.CoreSimulator"' \
