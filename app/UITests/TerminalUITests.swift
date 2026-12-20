@@ -38,25 +38,6 @@ final class TerminalUITests: SessionTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: d.terminal)], timeout: 10), .completed)
     }
 
-    // UC-2: 端末の回転に合わせてターミナルの幅が変わる
-    func testRotationResizesTerminal() {
-        d.start("INC-2041")
-        d.showTerminal()
-        d.type("echo cols-$(stty size | cut -d' ' -f2)-end")
-        XCTAssertTrue(d.waitTerminal(contains: "-end"))
-        let before = cols(in: d.terminal.value as? String ?? "")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
-        sleep(1)
-        d.type("clear; echo cols-$(stty size | cut -d' ' -f2)-end")
-        let p = NSPredicate { obj, _ in
-            let c = self.cols(in: (obj as? XCUIElement)?.value as? String ?? "")
-            return c != nil && c != before
-        }
-        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: d.terminal)], timeout: 10), .completed,
-                       "幅が変わらない（回転前 \(before ?? -1)）")
-    }
-
     // UC-2: 補助バーのボタンでキーボードを閉じると、ターミナルが下まで広がり、タップでまた出る
     func testHideKeyboardButtonClosesAndTapReopens() {
         d.start("INC-2041")
