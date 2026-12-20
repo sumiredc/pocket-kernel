@@ -7,7 +7,6 @@ struct SessionScreen: View {
     let session: ActiveSession
     @State private var tab: Tab = .ticket
     @State private var confirmReset = false
-    @State private var confirmRestart = false
     @State private var confirmGiveUp = false
     @State private var showHints = false
     @State private var showReport = false
@@ -43,35 +42,20 @@ struct SessionScreen: View {
                 Button { confirmReset = true } label: {
                     Image(systemName: "arrow.counterclockwise")
                 }
-                .named("初期状態に戻す")
+                .named("リセット")
                 .accessibilityIdentifier("reset")
                 .disabled(model.isBusy || !(session.phase == .ready || session.phase == .stopped))
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { confirmRestart = true } label: {
-                        Label("最初からやり直す", systemImage: "repeat")
-                    }
-                    .accessibilityIdentifier("menu-restart")
-                    Button(role: .destructive) { confirmGiveUp = true } label: {
-                        Label("ギブアップ", systemImage: "flag")
-                    }
-                    .accessibilityIdentifier("menu-giveup")
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+                Button { confirmGiveUp = true } label: {
+                    Image(systemName: "flag")
                 }
-                .named("メニュー")
-                .accessibilityIdentifier("menu")
+                .named("ギブアップ")
+                .accessibilityIdentifier("giveup")
                 .disabled(model.isBusy || !(session.phase == .ready || session.phase == .stopped))
             }
         }
         .navigationBarBackButtonHidden(model.isBusy)
-        .alert("最初からやり直しますか？", isPresented: $confirmRestart) {
-            Button("キャンセル", role: .cancel) {}
-            Button("やり直す") { Task { await model.restartSession() } }
-        } message: {
-            Text("同じ内容で始め直します。ヒントと履歴は消えます")
-        }
         .alert("ギブアップしますか？", isPresented: $confirmGiveUp) {
             Button("キャンセル", role: .cancel) {}
             Button("ギブアップ", role: .destructive) { Task { await model.giveUp() } }
@@ -89,21 +73,21 @@ struct SessionScreen: View {
                 .presentationDetents([.large])
                 .interactiveDismissDisabled(session.phase == .reporting)
         }
-        .alert("初期状態に戻しますか？", isPresented: $confirmReset) {
+        .alert("リセットしますか？", isPresented: $confirmReset) {
             Button("キャンセル", role: .cancel) {}
-            Button("戻す", role: .destructive) { Task { await model.reset() } }
+            Button("リセット", role: .destructive) { Task { await model.reset() } }
         } message: {
-            Text("ヒント、コマンドの履歴とアクティビティは残ります")
+            Text("環境を対応開始の直後に戻します。開いたヒント、報告した回数、コマンドの履歴とアクティビティは消えます")
         }
-        .alert("初期状態に戻せませんでした", isPresented: brokenShown) {
-            Button("最初からやり直す") { Task { await model.restartAfterBroken() } }
+        .alert("リセットできませんでした", isPresented: brokenShown) {
+            Button("始め直す") { Task { await model.restartAfterBroken() } }
             Button("一覧に戻る", role: .cancel) { Task { await model.leaveAfterBroken() } }
         } message: {
             Text("今の環境は残っていません")
         }
         .overlay(alignment: .top) {
             if model.notice == .resetDone {
-                Toast(text: "初期状態に戻しました")
+                Toast(text: "リセットしました")
                     .task {
                         try? await Task.sleep(for: .seconds(1.5))
                         if model.notice == .resetDone { model.notice = nil }
@@ -163,7 +147,7 @@ struct SessionScreen: View {
             .foregroundStyle(.secondary)
             .accessibilityIdentifier("symptom-strip")
             if session.phase == .stopped {
-                Label("環境が止まりました。初期状態に戻すと再開できます", systemImage: "power")
+                Label("環境が止まりました。リセットすると使えるようになります", systemImage: "power")
                     .font(.footnote)
                     .frame(maxWidth: .infinity)
                     .padding(8)
@@ -235,9 +219,7 @@ struct ActivityRow: View {
             }
         case .started:
             Label("対応を開始", systemImage: "hammer")
-        case .reset:
-            Label("環境をリセット", systemImage: "arrow.counterclockwise")
-                .accessibilityIdentifier("activity-reset")
+                .accessibilityIdentifier("activity-started")
         case let .hint(level, text):
             Label {
                 CommandText(text: text, lead: "ヒント \(level): ", textID: "activity-hint",

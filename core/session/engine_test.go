@@ -282,7 +282,9 @@ func TestOpenHintInOrder(t *testing.T) {
 	}
 }
 
-func TestReviewHistoryWithResetMark(t *testing.T) {
+// TestResetClearsRecords は、Reset がヒントの段階数・報告の回数・コマンドの履歴を空にし、
+// 同じ seed で始め直したのと同じ記録にすることを確かめる（PRD UC-4）。
+func TestResetClearsRecords(t *testing.T) {
 	t.Parallel()
 	e, rec := startEngine(t)
 	typeLine := func(s string) {
@@ -293,23 +295,35 @@ func TestReviewHistoryWithResetMark(t *testing.T) {
 		rec.waitOutput(t, from, "test-01")
 	}
 	typeLine("echo before-reset")
+	for range 2 {
+		if _, err := e.OpenHint(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, err := e.Report([]string{"no-such-cause"}); err != nil || r.Outcome == OutcomeResolved || r.Reports != 1 {
+		t.Fatalf("リセットの前の報告: %v %+v", err, r)
+	}
 	if err := e.Reset(); err != nil {
 		t.Fatal(err)
 	}
 	rec.waitOutput(t, rec.len(), "test-01")
+	if v, err := e.View(); err != nil || len(v.Hints) != 0 || v.Reports != 0 {
+		t.Fatalf("リセットの後の view: %v %+v", err, v)
+	}
 	typeLine("echo after-reset")
-	if _, err := e.OpenHint(); err != nil {
-		t.Fatal(err)
+	v, err := e.OpenHint()
+	if err != nil || !slices.Equal(v.Hints, []string{"ヒント 1"}) {
+		t.Fatalf("リセットの後の最初のヒント: %v %+v", err, v)
 	}
 	r, err := e.GiveUp()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"echo before-reset", ResetMark, "echo after-reset"}
+	want := []string{"echo after-reset"}
 	if !slices.Equal(r.History, want) {
 		t.Fatalf("履歴 = %q、want %q", r.History, want)
 	}
-	if r.HintsOpened != 1 || r.Explanation == "" || len(r.Correct) == 0 {
+	if r.HintsOpened != 1 || r.Reports != 0 {
 		t.Fatalf("Review: %+v", r)
 	}
 	if again, err := e.Review(); err != nil || !slices.Equal(again.History, want) {
@@ -346,35 +360,6 @@ func TestDiscardWhileRestoring(t *testing.T) {
 	}
 }
 
-// TestDiscardWhileCollectingHistoryForReset は、リセットの前の履歴の回収の間に Discard されても、
-// Reset が古い対応の情報を使わずに戻ることを確かめる。
-func TestDiscardWhileCollectingHistoryForReset(t *testing.T) {
-	t.Parallel()
-	e, _ := startEngine(t)
-	collecting, release := make(chan struct{}), make(chan struct{})
-	e.collect = func(ctx context.Context, vm *VM) ([]string, error) {
-		close(collecting)
-		<-release
-		return []string{"echo stale"}, nil
-	}
-	done := make(chan error)
-	go func() { done <- e.Reset() }()
-	<-collecting
-	e.Discard()
-	close(release)
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("取り消された Reset のエラー = %v", err)
-	}
-	wantState(t, e, StateIdle)
-	e.mu.Lock()
-	leftover := e.vm != nil || e.inst != nil || len(e.history) != 0
-	e.mu.Unlock()
-	if leftover {
-		t.Fatal("空きの Engine に古い対応の情報が残った")
-	}
-}
-
-// blockingOutput は、hold が閉じられるまで最初の出力の受け取りで止まる Output。
 // 受け取りの途中かどうかと、終わった後に呼ばれたかを記録する。
 type blockingOutput struct {
 	entered chan struct{} // 止まったら閉じる

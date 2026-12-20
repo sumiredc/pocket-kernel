@@ -5,7 +5,6 @@ import Observation
 public enum Activity: Equatable, Sendable {
     case filed(reporter: String, source: String, receivedMinutes: Int)
     case started
-    case reset
     /// 開いたヒント（段階は 1 から）
     case hint(level: Int, text: String)
     /// 報告した原因（文）と差し戻しの結果
@@ -30,19 +29,8 @@ public struct ResultState: Equatable, Sendable {
     public let hintTotal: Int
     /// ギブアップの前から解決済みだったか
     public let wasResolvedBefore: Bool
-    public let resetMark: String
 
     public var resolved: Bool { review.outcome == "resolved" }
-
-    /// コマンドの履歴。リセットの印は区切りにする
-    public var historyLines: [HistoryLine] {
-        review.history.map { $0 == resetMark ? .reset : .command($0) }
-    }
-}
-
-public enum HistoryLine: Equatable, Sendable {
-    case command(String)
-    case reset
 }
 
 /// 対応 1 件。Start が成功してから、Discard するか対応が終わるまで続く。
@@ -58,7 +46,7 @@ public final class ActiveSession: Identifiable {
         case reporting
         /// VM の中でプログラムを動かせなくなった（docs/design.md 4 章の「停止」）。リセットで戻る
         case stopped
-        /// リセットの復元に失敗した（docs/design.md 4 章の「壊れた」）
+        /// リセットの復元に失敗した（docs/design.md 4 章の「壊れた」）。始め直すか一覧に戻る
         case broken
     }
 
@@ -287,8 +275,10 @@ public final class AppModel {
         }
     }
 
-    // MARK: - 環境を初期状態に戻す（PRD UC-4）
+    // MARK: - リセット（PRD UC-4）
 
+    /// 環境を対応開始の直後に戻し、ヒント・報告の回数・コマンドの履歴・アクティビティも始めたときと同じにする。
+    /// 同じ seed で始め直したのと同じ状態になる（コアはスナップショットから戻す）
     public func reset() async {
         guard let core, !operating, let s = session, s.phase == .ready || s.phase == .stopped else { return }
         s.phase = .resetting
@@ -297,8 +287,12 @@ public final class AppModel {
         do {
             try await runner.run { try core.reset() }
             guard session === s else { return }
+            // session() が失敗するのは空きのときだけで、ここ（対応中に戻した直後）では起きない
+            if let fresh = try? await runner.run({ try core.session() }), session === s { s.view = fresh }
+            guard session === s else { return }
             s.phase = .ready
-            s.activity.append(.reset)
+            s.activity = [.filed(reporter: s.ticket.reporter, source: s.ticket.source, receivedMinutes: s.ticket.receivedMinutes), .started]
+            s.lastReport = nil
             notice = .resetDone
         } catch {
             guard session === s else { return }
@@ -306,7 +300,7 @@ public final class AppModel {
         }
     }
 
-    /// リセットに失敗した後、同じ seed で始め直す。
+    /// リセットに失敗した後、同じ seed で始め直す（破棄して開始する）。
     @discardableResult
     public func restartAfterBroken() async -> SelectOutcome {
         guard let s = session else { return .failed }
@@ -419,22 +413,13 @@ public final class AppModel {
             // 対応画面のページはそのまま残し、中身を結果の画面に差し替える（閉じるのは closeResult）
             result = ResultState(
                 review: review, ticket: s.ticket, hintTotal: s.view?.hintTotal ?? 0,
-                wasResolvedBefore: wasResolved, resetMark: core.resetMark
+                wasResolvedBefore: wasResolved
             )
         } else {
             isSessionPresented = false
             notice = .resultUnavailable(resolved: resolved)
         }
         try? await runner.run { try core.discard() }
-    }
-
-    // MARK: - 始め直す（PRD UC-7）
-
-    /// 対応画面のメニューから（確認の後）。今の環境を破棄して、同じ seed で始める
-    @discardableResult
-    public func restartSession() async -> SelectOutcome {
-        guard let s = session else { return .failed }
-        return await discardAndStart(s.ticket, seed: s.seed)
     }
 
     /// 結果の画面から一覧に戻る

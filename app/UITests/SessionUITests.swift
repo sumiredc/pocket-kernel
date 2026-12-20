@@ -64,13 +64,11 @@ final class SessionUITests: XCTestCase {
         d.type("touch /root/pkmark; echo made-$((1+1))")
         XCTAssertTrue(d.waitTerminal(contains: "made-2"))
         d.app.buttons["reset"].tap()
-        d.app.alerts.buttons["戻す"].tap()
+        d.app.alerts.buttons["リセット"].tap()
         XCTAssertTrue(d.app.descendants(matching: .any)["toast"].firstMatch.waitForExistence(timeout: 30))
-        XCTAssertFalse((d.terminal.value as? String ?? "").contains("made-2"), "ターミナルの画面が初期状態になっていない")
+        XCTAssertFalse((d.terminal.value as? String ?? "").contains("made-2"), "ターミナルの画面が新しいセッションになっていない")
         d.type("test -e /root/pkmark; echo rc-$?")
         XCTAssertTrue(d.waitTerminal(contains: "rc-1"), "リセット前に作ったファイルが残っている")
-        d.showTicket()
-        XCTAssertTrue(d.app.descendants(matching: .any)["activity-reset"].firstMatch.waitForExistence(timeout: 5))
     }
 
     // UC-4: 確認でキャンセルすると何も変わらない
@@ -78,9 +76,8 @@ final class SessionUITests: XCTestCase {
         d.start("INC-2041")
         d.app.buttons["reset"].tap()
         d.app.alerts.buttons["キャンセル"].tap()
-        // 誤って Reset を呼んでいれば、数十 ms でトーストとアクティビティの行が出る。出ないことを待って確かめる
+        // 誤って Reset を呼んでいれば、数十 ms でトーストが出る。出ないことを待って確かめる
         XCTAssertFalse(d.app.descendants(matching: .any)["toast"].firstMatch.waitForExistence(timeout: 3))
-        XCTAssertFalse(d.app.descendants(matching: .any)["activity-reset"].firstMatch.exists)
     }
 
     // PRD 3 章「アイコンの名前」: アイコンだけのボタンと表示は、長押しで名前が出る
@@ -91,7 +88,10 @@ final class SessionUITests: XCTestCase {
         d.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         d.start("INC-2041")
         d.app.buttons["reset"].press(forDuration: 1.2)
-        XCTAssertTrue(menuItem("初期状態に戻す").waitForExistence(timeout: 5), "リセットのボタン")
+        XCTAssertTrue(menuItem("リセット").waitForExistence(timeout: 5), "リセットのボタン")
+        d.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        d.app.buttons["giveup"].press(forDuration: 1.2)
+        XCTAssertTrue(menuItem("ギブアップ").waitForExistence(timeout: 5), "ギブアップのボタン")
     }
 
     /// 長押しで出る名前。押せない項目として出るので、同じ名前のボタンそのものと区別できる
@@ -106,7 +106,7 @@ final class SessionUITests: XCTestCase {
         d.type("poweroff -f")
         XCTAssertTrue(d.app.descendants(matching: .any)["machine-stopped"].firstMatch.waitForExistence(timeout: 30))
         d.app.buttons["reset"].tap()
-        d.app.alerts.buttons["戻す"].tap()
+        d.app.alerts.buttons["リセット"].tap()
         XCTAssertTrue(d.app.descendants(matching: .any)["toast"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertFalse(d.app.descendants(matching: .any)["machine-stopped"].firstMatch.exists)
         d.type("echo back-$((3+4))")

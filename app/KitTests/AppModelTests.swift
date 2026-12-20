@@ -114,14 +114,13 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(readState(url)?.interrupted)
     }
 
-    func testResetSuccessClearsTerminalAndAddsActivity() async {
+    func testResetSuccessClearsTerminal() async {
         let model = await makeModel()
         await model.select(a)
         await model.reset()
-        XCTAssertEqual(core.calls.last, "reset")
+        XCTAssertTrue(core.calls.contains("reset"))
         XCTAssertEqual(model.session?.phase, .ready)
         XCTAssertEqual(terminals.last?.clears, 1)
-        XCTAssertEqual(model.session?.activity.last, .reset)
         XCTAssertEqual(model.notice, .resetDone)
     }
 
@@ -248,7 +247,7 @@ final class AppModelTests: XCTestCase {
         await model.reset()
         try? await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(during, [.failed, .failed])
-        XCTAssertEqual(core.calls, ["start INC-2041 100", "reset"], "復元中は Discard も Start も積まない")
+        XCTAssertEqual(core.calls, ["start INC-2041 100", "reset", "session"], "復元中は Discard も Start も積まない（session は戻した後の view の取り直し）")
         XCTAssertEqual(model.session?.phase, .ready)
     }
 

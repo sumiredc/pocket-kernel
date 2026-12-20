@@ -41,9 +41,6 @@ func guestMemory() (uint64, error) {
 	return mb << 20, nil
 }
 
-// ResetMark は Review のコマンドの履歴に入る、リセットした位置の印。Swift は結果の画面で区切りの表示に置き換える。
-const ResetMark = session.ResetMark
-
 // Core はアプリに 1 つだけ作る。VM は同時に 1 台しか動かさない。
 type Core struct {
 	image   *session.Image
@@ -121,7 +118,7 @@ func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOu
 	return c.SessionJSON()
 }
 
-// SessionJSON は今の SessionView を返す。一覧から対応に戻るときに使う。
+// SessionJSON は今の SessionView を返す。報告とリセットの後に、表示を取り直すときに使う。
 func (c *Core) SessionJSON() (string, error) {
 	v, err := c.engine.View()
 	if err != nil {
@@ -145,7 +142,7 @@ func (c *Core) WriteInput(data []byte) error { return c.engine.WriteInput(data) 
 // Resize はターミナルの大きさを変える。
 func (c *Core) Resize(rows, cols int) error { return c.engine.Resize(rows, cols) }
 
-// Reset は開始直後の環境に戻す。
+// Reset は開始直後の環境に戻し、ヒントの段階数・報告の回数・コマンドの履歴も空にする。
 func (c *Core) Reset() error { return c.engine.Reset() }
 
 // Report は、選んだ根本原因の id の JSON 配列（例: ["semicolon"]）で解決を報告し、ReportResult を返す。

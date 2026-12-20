@@ -232,7 +232,7 @@ func NewCore(imagePath, ticketsDir string) (*Core, error)
 
 func (c *Core) ListTicketsJSON() (string, error)                    // 一覧に出す項目だけ（2.1 の id〜target_minutes）
 func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOutput) (string, error) // SessionView
-func (c *Core) SessionJSON() (string, error)                        // 今の SessionView。一覧から対応に戻るとき
+func (c *Core) SessionJSON() (string, error)                        // 今の SessionView。報告とリセットの後に取り直す
 func (c *Core) OpenHint() (string, error)                           // 次の段階のヒントを開き、SessionView を返す。すべて開いた後はエラー
 func (c *Core) WriteInput(data []byte) error
 func (c *Core) Resize(rows, cols int) error
@@ -257,8 +257,9 @@ func (c *Core) Discard() error
   - `TerminalOutput` の処理は長く止めない。入力はゲストへの管を通るので、出力を受けている処理の中から大きな入力を書くと、ゲストの出力と待ち合って止まりうる
 - **VM が止まったことは、`OnMachineStopped` で 1 回だけ知らせる。** 採点の途中で止まったと分かったとき（`Report` が `ErrStopped` を返すとき）も同じく知らせる。Swift は止まったことを 1 か所で受ければよい
 - **シェルが終了したら、VM が動いている限り、コアが新しいシェルを起動する。** 利用者が `exit` しても環境は残っているので、ターミナルを使えない状態にしないため。ただし、起動して 1 秒以内に終わることが 3 回続いたら（利用者が bash を消した、など）、起動し直すのをやめて `OnMachineStopped` を知らせる。ターミナルを使えないので、リセットで戻ってもらう
-- **最初からやり直す（UC-7。同じ seed で始め直す）は、Swift が `Discard` と `Start` を続けて呼ぶ。** コアに専用の API は作らない
-- **アクティビティはコアが持たない。** Swift が `OpenHint`・`Reset`・`Report` の結果から組み立てる。保存せず、結果画面にも出さない表示だけの情報なので（PRD 4 章）、正を 2 か所にしないため
+- **リセット（UC-4）は、コアの `Reset` がスナップショットから戻し、ヒントの段階数・報告の回数・コマンドの履歴を `Start` と同じく空にする。** スナップショットは `Start` が同じ seed で、対話シェルを起動する前に取ったものなので、戻した環境は同じ seed で始め直した環境と変わらない（品質テストが、復元の前後で `verify.sh` と動き続けるプロセスが一致することを確かめている）。破棄して始め直すより速い
+- **始め直す（中断からの再開と、リセットの失敗の後。同じ seed で始める）は、Swift が `Discard` と `Start` を続けて呼ぶ。** コアに専用の API は作らない
+- **アクティビティはコアが持たない。** Swift が `Start`・`OpenHint`・`Report` の結果から組み立て、リセットで起票と対応の開始だけに戻す。保存せず、結果画面にも出さない表示だけの情報なので（PRD 4 章）、正を 2 か所にしないため
 
 ---
 
@@ -307,7 +308,7 @@ stateDiagram-v2
   - カーネルが止まった。go-linux が `ErrStopped` を返す
   - イメージの最初のプロセス（init）が終わった。利用者が `poweroff -f`・`reboot -f`・`halt -f` をするとこうなる。go-linux ではイメージのプログラムが別の PID 名前空間で動くので、カーネルは動き続ける。この状態の go-linux は、プログラムを動かそうとすると終了コード 126 を返すので、`true` を動かして 126 なら止まったとみなす
 - **`-f` の無い `poweroff`・`reboot` では何も起きない。** init に合図を送るだけで、go-linux の init はそれを受け取らないため。VM もシェルもそのまま使える
-- **「壊れた」は、リセットの復元に失敗した状態。** PRD UC-4 のとおり、利用者は始め直すか一覧に戻るかを選ぶ
+- **「壊れた」は、リセットの復元に失敗した状態。** PRD UC-4 のとおり、利用者は同じ seed で始め直すか一覧に戻るかを選ぶ
 
 ### 起動の手順
 
@@ -359,8 +360,8 @@ sequenceDiagram
 | Swift やコアがキー入力から行を組み立てる | 採らない | 補完・矢印キー・`vi` の中の入力を、ターミナルの外から正しく組み立てられない |
 
 - **書き出し:** 起動時に `/run/pk` を作っておき、対話シェルを `HISTFILE=/run/pk/history`・`HISTFILESIZE=-1` で起動し、`trap 'history -a' DEBUG` を設定する。コマンドは実行される直前にファイルへ追記されるので、`tail -f` や `vi` のように動き続けているコマンドも取りこぼさない
-- **回収:** `Reset` の直前、`Report`・`GiveUp` のときに、ファイルを別の名前に移してから読んで消す（`mv history history.collect && cat history.collect && rm -f history.collect` を 1 回の `Exec` で）。読んでから空にする形にしないのは、その間に bash が書き足した行を失うため。読んだ行はコアのメモリの末尾に足す。ゲストから消すので、同じ行を 2 回足さない。回収の `Exec` にもタイムアウトを付ける
-- **リセット:** 回収した後に「リセット」の印を足してから VM を閉じる（PRD UC-4・UC-6）
+- **回収:** `Report`・`GiveUp` のときに、ファイルを別の名前に移してから読んで消す（`mv history history.collect && cat history.collect && rm -f history.collect` を 1 回の `Exec` で）。読んでから空にする形にしないのは、その間に bash が書き足した行を失うため。読んだ行はコアのメモリの末尾に足す。ゲストから消すので、同じ行を 2 回足さない。回収の `Exec` にもタイムアウトを付ける
+- **リセット:** 回収せず、コアの履歴を空にしてから VM を閉じる。スナップショットは対話シェルの前に取るので、戻した環境の履歴のファイルも空（PRD UC-4・UC-6）
 - **取りこぼすもの:** `sh` など bash 以外のシェルで実行したコマンド、利用者が履歴の設定を変えた後のコマンド、VM が止まった（4 章の「停止」）ときの、最後の回収より後のコマンド。学習の振り返りには足りると判断し、追わない
 - 履歴ファイルは利用者からも見えるが、中身は利用者自身のコマンドなので隠さない
 
