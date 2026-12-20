@@ -2,7 +2,7 @@ import PocketKernelKit
 import SwiftUI
 import UIKit
 
-/// チケットの文を出し、バッククォートで囲んだコマンドと地の文のパス・URL をコピーのボタンにして下に並べる（PRD UC-2・UC-3、docs/design.md 2.1）。
+/// チケットの文を出し、バッククォートで囲んだコマンドと地の文のパス・URL をコピーのボタンにして下に並べる（PRD UC-2・UC-3・UC-6、docs/design.md 2.1）。
 /// 文の中の一部のタップは指で押せる大きさにできないので、ボタンは文の下に折り返して並べる。
 struct CommandText: View {
     let text: String
@@ -121,7 +121,7 @@ struct FlowLayout: Layout {
     }
 }
 
-/// コピーしたことを画面の上に短く出す。ボタンを置いた画面（チケット側・ヒントのシート）がそれぞれ持つ。
+/// コピーしたことを画面の上に短く出す。ボタンを置いた画面（チケット側・ヒントのシート・結果画面）がそれぞれ持つ。
 /// 対応画面の Toast はシートの上に出ないため
 /// 出している間にもう一度コピーしたら、そこから出し直す
 struct CopyToast: ViewModifier {

@@ -7,7 +7,7 @@ public struct Step: Equatable, Sendable {
     /// 番号を除いた文。番号の無い続きの行は改行でつなぐ
     public let text: String
 
-    public init(number: String?, text: String) {
+    init(number: String?, text: String) {
         self.number = number
         self.text = text
     }
@@ -36,8 +36,10 @@ public struct Step: Equatable, Sendable {
         let after = line.dropFirst(digits.count)
         guard after.first == "." else { return nil }
         let rest = after.dropFirst()
-        // 「1.5 秒」のような数字を番号と取り違えないよう、後ろに空白が要る（行が番号だけのときは許す）
-        guard rest.isEmpty || rest.first!.isWhitespace else { return nil }
-        return (String(digits), rest.trimmingCharacters(in: .whitespaces))
+        // 「1.5 秒」のような数字を番号と取り違えないよう、後ろに空白と文が要る
+        guard rest.first?.isWhitespace == true else { return nil }
+        let text = rest.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return nil }
+        return (String(digits), text)
     }
 }

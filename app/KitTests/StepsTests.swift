@@ -27,6 +27,9 @@ final class StepsTests: XCTestCase {
 
     func testDecimalIsNotNumber() {
         XCTAssertEqual(Step.parse("1.5 秒待つ"), [Step(number: nil, text: "1.5 秒待つ")])
+    }
+
+    func testEmptyIsNoSteps() {
         XCTAssertEqual(Step.parse(""), [])
     }
 }

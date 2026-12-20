@@ -38,6 +38,7 @@ struct ResultScreen: View {
                                 buttonIDPrefix: "copy-explanation", selectable: true) { copied += 1 }
                 }
                 Section("模範的な手順") {
+                    // 識別子の N は表示の順番（チケットに書いた番号ではない）。番号の無い手順は「・」で示す
                     ForEach(Array(Step.parse(result.review.steps).enumerated()), id: \.offset) { i, step in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(step.number.map { "\($0)." } ?? "・")
