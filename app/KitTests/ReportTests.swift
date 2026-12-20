@@ -1,7 +1,7 @@
 import XCTest
 @testable import PocketKernelKit
 
-/// ヒント・解決の報告・ギブアップ・結果・始め直し（PRD UC-3・UC-5〜UC-8）。
+/// ヒント・リセット・解決の報告・ギブアップ・結果（PRD UC-3〜UC-7）。
 @MainActor
 final class ReportTests: XCTestCase {
     var core: FakeCore!
@@ -166,7 +166,7 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(model.session?.view?.hints.count, 1)
     }
 
-    // UC-8
+    // UC-7
     func testGiveUpFinishedButFailedInSwiftStillShowsResult() async {
         let model = await makeStartedModel()
         core.giveUpError = CoreError("decode")
@@ -225,22 +225,22 @@ final class ReportTests: XCTestCase {
         XCTAssertNotNil(model.result)
     }
 
-    // UC-6
-    func testHistoryShowsResetMarkAsSeparator() async {
-        let model = await makeStartedModel()
-        await model.giveUp()
-        XCTAssertEqual(model.result?.historyLines, [.command("ls"), .reset, .command("cat x")])
-    }
-
-    // UC-7
-    func testRestartFromSessionDiscardsThenStartsSameSeed() async {
+    // UC-4: リセットすると、ヒント・報告の回数・直前の報告・アクティビティが始めたときと同じになる
+    func testResetClearsHintsReportsAndActivity() async {
         let model = await makeStartedModel()
         await model.openHint()
-        nextSeed = 999
-        await model.restartSession()
-        XCTAssertEqual(Array(core.calls.suffix(2)), ["discard", "start INC-2041 100"])
+        _ = await model.report(causeIDs: ["x"])
+        XCTAssertNotNil(model.session?.lastReport)
+        await model.reset()
+        XCTAssertEqual(Array(core.calls.suffix(2)), ["reset", "session"], "破棄して開始し直さない")
         XCTAssertEqual(model.session?.view?.hints.count, 0)
-        XCTAssertEqual(model.session?.activity.count, 2, "ヒント・アクティビティは消える")
+        XCTAssertEqual(model.session?.view?.reports, 0)
+        XCTAssertNil(model.session?.lastReport)
+        XCTAssertEqual(model.session?.activity.count, 2, "起票と対応の開始だけ")
+        XCTAssertEqual(model.session?.activity.last, .started)
+        await model.giveUp()
+        XCTAssertEqual(model.result?.review.hintsOpened, 0)
+        XCTAssertEqual(model.result?.review.reports, 0)
     }
 
     func testCloseResultReturnsToList() async {

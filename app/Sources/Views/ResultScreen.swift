@@ -39,18 +39,11 @@ struct ResultScreen: View {
                     Text(result.review.steps).font(.callout.monospaced()).accessibilityIdentifier("steps")
                 }
                 Section("入力したコマンド") {
-                    if result.historyLines.isEmpty {
+                    if result.review.history.isEmpty {
                         Text("なし").foregroundStyle(.secondary)
                     }
-                    ForEach(Array(result.historyLines.enumerated()), id: \.offset) { _, line in
-                        switch line {
-                        case .command(let text):
-                            Text(text).font(.callout.monospaced())
-                        case .reset:
-                            Label("環境をリセット", systemImage: "arrow.counterclockwise")
-                                .font(.footnote).foregroundStyle(.secondary)
-                                .accessibilityIdentifier("history-reset")
-                        }
+                    ForEach(Array(result.review.history.enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.callout.monospaced())
                     }
                 }
             }

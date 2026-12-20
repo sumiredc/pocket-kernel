@@ -32,9 +32,6 @@ var ErrState = errors.New("session: 今の状態では受け付けない")
 // ErrNoMoreHints は、ヒントをすべて開いていることを表す。
 var ErrNoMoreHints = errors.New("session: これ以上のヒントは無い")
 
-// ResetMark はコマンドの履歴に入れるリセットの印（PRD UC-4・UC-6）。
-const ResetMark = "# ---- リセット ----"
-
 // Timeouts は、ゲストで動かすスクリプトに許す時間。値の根拠は PRD Q-08。
 type Timeouts struct {
 	Setup, Verify, History time.Duration
@@ -357,23 +354,21 @@ func (e *Engine) collectHistory(ctx context.Context, vm *VM, gen uint64) {
 }
 
 // Reset は VM を閉じ、スナップショットから開始直後の環境に戻す。対応中・停止のときだけ受け付ける。
-// 復元に失敗したら「壊れた」になる。ヒント・報告回数・履歴は残る（PRD UC-4）。
+// ヒントの段階数・報告の回数・コマンドの履歴は Start と同じく空にし、同じ seed で始め直したのと同じ状態にする。
+// スナップショットは Start が同じ seed で対話シェルの前に取ったものなので、戻した環境は始め直した環境と変わらない
+// （PRD UC-4）。履歴は回収しない。復元に失敗したら「壊れた」になる。
 func (e *Engine) Reset() error {
-	var prev State
 	var vm *VM
-	ctx, gen, err := e.begin(StateRestoring, func() { prev, vm = e.state, e.vm }, StateActive, StateStopped)
+	ctx, gen, err := e.begin(StateRestoring, func() { vm = e.vm }, StateActive, StateStopped)
 	if err != nil {
 		return err
 	}
-	if prev == StateActive {
-		e.collectHistory(ctx, vm, gen)
-	}
 	e.mu.Lock()
-	if e.discarded(gen) { // 回収の間に Discard された。VM は Discard が閉じた
+	if e.discarded(gen) { // begin の後に Discard された。VM は Discard が閉じた
 		e.mu.Unlock()
 		return fmt.Errorf("session: 復元中に破棄された: %w", context.Canceled)
 	}
-	e.history = append(e.history, ResetMark)
+	e.hints, e.reports, e.history = 0, 0, nil
 	snap, cfg, rows, cols, out := e.snap, e.config(), e.rows, e.cols, e.out
 	old, g := e.gate, &gate{}
 	e.vm, e.gate = nil, g

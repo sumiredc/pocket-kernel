@@ -55,7 +55,6 @@ final class RealCore: CoreService, @unchecked Sendable {
         try decode(call { core.review($0) })
     }
 
-    var resetMark: String { MobileResetMark }
 
     private func call(_ f: (NSErrorPointer) -> String) throws -> String {
         var err: NSError?

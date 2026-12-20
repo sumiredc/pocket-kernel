@@ -17,8 +17,6 @@ public protocol CoreService: AnyObject, Sendable {
     /// 終了した対応の結果。終了の状態でしか返らない
     func review() throws -> Review
     func discard() throws
-    /// Review のコマンドの履歴に入る、リセットした位置の印（mobile.ResetMark）
-    var resetMark: String { get }
 }
 
 /// ターミナルの出力と出来事。コアの goroutine から呼ばれる。
@@ -33,7 +31,7 @@ public protocol TerminalEvents: AnyObject, Sendable {
 @MainActor
 public protocol TerminalSink: AnyObject {
     func feed(_ data: Data)
-    /// 画面を初期状態にする（リセット・始め直しで新しいセッションになるとき）
+    /// 画面を新しいセッションの状態にする（リセット・始め直しのとき）
     func clear()
 }
 

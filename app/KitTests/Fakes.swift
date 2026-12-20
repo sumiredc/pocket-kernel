@@ -99,8 +99,6 @@ final class FakeCore: CoreService, @unchecked Sendable {
         return Fixtures.review(finished, seed: currentSeed, hints: hintsOpened, reports: reports)
     }
 
-    let resetMark = "# ---- リセット ----"
-
     func writeInput(_ data: Data) throws {
         lock.withLock { _writes.append(data) }
     }
@@ -111,6 +109,8 @@ final class FakeCore: CoreService, @unchecked Sendable {
         record("reset")
         duringReset?()
         if let resetError { throw resetError }
+        hintsOpened = 0
+        reports = 0
     }
 
     func discard() throws { record("discard") }
@@ -168,7 +168,7 @@ enum Fixtures {
         let json = """
         {"outcome":"\(outcome)","id":"INC-2041","seed":\(seed),"hints_opened":\(hints),"reports":\(reports),
          "correct":[{"id":"a","text":"A"}],"explanation":"解説","steps":"手順",
-         "history":["ls","# ---- リセット ----","cat x"]}
+         "history":["ls","cat x"]}
         """
         return try! JSONDecoder().decode(Review.self, from: Data(json.utf8))
     }

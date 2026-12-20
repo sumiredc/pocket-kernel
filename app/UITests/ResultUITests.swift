@@ -1,6 +1,6 @@
 import XCTest
 
-/// ヒント・解決の報告・ギブアップ・結果・始め直し（PRD UC-3・UC-5〜UC-8）。本物の Core で動かす。
+/// ヒント・リセット・解決の報告・ギブアップ・結果（PRD UC-3〜UC-7）。本物の Core で動かす。
 @MainActor
 final class ResultUITests: XCTestCase {
     var d: AppDriver!
@@ -43,14 +43,13 @@ final class ResultUITests: XCTestCase {
         XCTAssertTrue(d.app.descendants(matching: .any)["activity-rejected"].waitForExistence(timeout: 5))
     }
 
-    // UC-7・UC-8: メニューの確認でキャンセルすると、何も変わらない
-    func testMenuCancelChangesNothing() {
+    // UC-4・UC-7: リセットとギブアップの確認でキャンセルすると、何も変わらない
+    func testCancelChangesNothing() {
         d.start("INC-2041")
         d.showTerminal()
         d.type("echo mark-$((1+1))")
         XCTAssertTrue(d.waitTerminal(contains: "mark-2"))
-        for item in ["menu-restart", "menu-giveup"] {
-            d.app.buttons["menu"].tap()
+        for item in ["reset", "giveup"] {
             let button = d.app.buttons[item]
             XCTAssertTrue(button.waitForExistence(timeout: 5))
             button.tap()
@@ -60,11 +59,11 @@ final class ResultUITests: XCTestCase {
         }
         XCTAssertFalse(d.app.descendants(matching: .any)["result-giveup"].waitForExistence(timeout: 3))
         XCTAssertTrue(d.app.navigationBars["INC-2041"].exists)
-        // 始め直すとターミナルは新しい環境の画面になる
-        XCTAssertTrue(d.waitTerminal(contains: "mark-2", timeout: 2), "キャンセルしたのに始め直した")
+        // リセットするとターミナルは新しいセッションの画面になる
+        XCTAssertTrue(d.waitTerminal(contains: "mark-2", timeout: 2), "キャンセルしたのにリセットした")
     }
 
-    // UC-8 → UC-6
+    // UC-7 → UC-6
     func testGiveUpShowsAnswer() {
         d.start("INC-2041")
         d.showTerminal()
@@ -85,8 +84,8 @@ final class ResultUITests: XCTestCase {
         XCTAssertEqual(d.status("INC-2041"), "新規", "ギブアップでは解決済みにならない")
     }
 
-    // UC-7 → UC-5 → UC-6、続けて UC-1 の事後条件
-    func testMenuRestartFixAndResolve() {
+    // UC-4 → UC-5 → UC-6、続けて UC-1 の事後条件。リセットでヒント・報告・アクティビティ・履歴が消える
+    func testResetClearsRecordsThenFixAndResolve() {
         d.start("INC-2113")
         let before = d.contentFingerprint()
         let hints = d.app.buttons["hints"]
@@ -96,20 +95,37 @@ final class ResultUITests: XCTestCase {
         d.app.swipeDown(velocity: .fast)
         XCTAssertTrue(hints.waitForExistence(timeout: 5))
         XCTAssertTrue(hints.label.hasPrefix("ヒント 1/"), hints.label)
+        // 修復の前に報告して差し戻しにする
+        d.app.buttons["report"].tap()
+        XCTAssertTrue(d.app.buttons["submit-report"].waitForExistence(timeout: 5))
+        select(causes().firstMatch)
+        d.app.buttons["submit-report"].tap()
+        XCTAssertTrue(d.app.descendants(matching: .any)["judge-rejected"].waitForExistence(timeout: 60))
+        d.app.buttons["調査に戻る"].tap()
+        d.showTerminal()
+        d.type("echo before-$((1+1))")
+        XCTAssertTrue(d.waitTerminal(contains: "before-2"))
 
-        d.app.buttons["menu"].tap()
-        let item = d.app.buttons["menu-restart"]
-        XCTAssertTrue(item.waitForExistence(timeout: 5))
-        item.tap()
-        let confirm = d.app.alerts.buttons["やり直す"]
+        d.app.buttons["reset"].tap()
+        let confirm = d.app.alerts.buttons["リセット"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        XCTAssertTrue(d.app.buttons["hints"].waitForExistence(timeout: 60))
+        XCTAssertTrue(d.app.descendants(matching: .any)["toast"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertFalse((d.terminal.value as? String ?? "").contains("before-2"), "ターミナルの前の出力が残っている")
+        let cleared = NSPredicate(format: "label BEGINSWITH 'ヒント 0/'")
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: cleared, object: hints)], timeout: 10),
+                       .completed, hints.label)
         XCTAssertTrue(d.app.navigationBars["INC-2113"].exists)
-        let restarted = NSPredicate(format: "label BEGINSWITH 'ヒント 0/'")
-        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: restarted, object: d.app.buttons["hints"])], timeout: 60),
-                       .completed, d.app.buttons["hints"].label)
-        XCTAssertEqual(d.contentFingerprint(), before, "同じ内容で始め直す")
+        d.showTicket()
+        XCTAssertEqual(d.contentFingerprint(), before, "同じ内容に戻る")
+        XCTAssertTrue(d.app.descendants(matching: .any)["activity-started"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(d.app.descendants(matching: .any)["activity-hint"].firstMatch.exists, "ヒントのアクティビティが残っている")
+        XCTAssertFalse(d.app.descendants(matching: .any)["activity-rejected"].firstMatch.exists, "差し戻しのアクティビティが残っている")
+        d.app.buttons["report"].tap()
+        XCTAssertTrue(d.app.buttons["submit-report"].waitForExistence(timeout: 5))
+        XCTAssertFalse(d.app.descendants(matching: .any)["judge-rejected"].firstMatch.exists, "報告の画面に前の判定が出ている")
+        d.app.swipeDown(velocity: .fast)
+        XCTAssertTrue(hints.waitForExistence(timeout: 5))
 
         // 正解の原因は故障の種類で決まる（tickets-sample/INC-2113/ticket.yaml の variants）
         d.showTerminal()
@@ -175,9 +191,8 @@ final class ResultUITests: XCTestCase {
     }
 
     private func giveUp() {
-        d.app.buttons["menu"].tap()
-        let item = d.app.buttons["menu-giveup"]
-        XCTAssertTrue(item.waitForExistence(timeout: 5), "メニューが開かない")
+        let item = d.app.buttons["giveup"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "ギブアップのボタンが無い")
         item.tap()
         let confirm = d.app.alerts.buttons["ギブアップ"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "確認が出ない")

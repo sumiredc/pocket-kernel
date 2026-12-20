@@ -61,6 +61,8 @@ final class PKTerminalView: TerminalView, TerminalSink, TerminalViewDelegate {
 
     func clear() {
         resetToInitialState()
+        // 押したままの Ctrl を、新しいセッションに持ち越さない（補助バーの見た目も通知で戻る）
+        controlModifier = false
         steadyCursor()
     }
 
