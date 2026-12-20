@@ -22,7 +22,6 @@ public enum ReportOutcome: Equatable, Sendable {
     case failed
 }
 
-/// 結果の画面に出すもの（PRD UC-6）。Review に無い値は、対応 1 件の側が持っていたものを足す。
 /// 起動前の画面に出すチケット（PRD UC-2）。view は環境を起動せずにコアが具体化した内容
 public struct TicketPreview: Equatable, Sendable {
     public let ticket: TicketSummary
@@ -30,6 +29,7 @@ public struct TicketPreview: Equatable, Sendable {
     public let view: SessionView
 }
 
+/// 結果の画面に出すもの（PRD UC-6）。Review に無い値は、対応 1 件の側が持っていたものを足す。
 public struct ResultState: Equatable, Sendable {
     public let review: Review
     public let ticket: TicketSummary
@@ -90,6 +90,8 @@ public enum SelectOutcome: Equatable, Sendable {
 /// 利用者に知らせること。
 public enum Notice: Equatable, Sendable {
     case startFailed(String)
+    /// 起動前の内容を作れなかった（環境は起動していない）
+    case previewFailed(String)
     case resetDone
     /// 解決・ギブアップは記録したが、結果を受け取れなかった
     case resultUnavailable(resolved: Bool)
@@ -207,6 +209,9 @@ public final class AppModel {
             isSessionPresented = true
             return .resumed
         }
+        // 内容を取りに行く間に、別の開始や中断の「再開」が割り込まないようにする
+        operating = true
+        defer { operating = false }
         let seed = randomSeed()
         do {
             let view = try await runner.run { try core.preview(ticketID: ticket.id, seed: seed) }
@@ -216,7 +221,7 @@ public final class AppModel {
             isSessionPresented = true
             return .preview
         } catch {
-            notice = .startFailed(error.localizedDescription)
+            notice = .previewFailed(error.localizedDescription)
             return .failed
         }
     }

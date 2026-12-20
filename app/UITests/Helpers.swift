@@ -17,7 +17,6 @@ final class AppDriver {
 
     func ticket(_ id: String) -> XCUIElement { app.buttons["ticket-\(id)"] }
 
-    /// 一覧からチケットを選び、対応画面が出るまで待つ
     /// 一覧でチケットを開き、起動前の画面で「対応を開始」を押して、起動が終わるまで待つ（PRD UC-2）
     func start(_ id: String) {
         openPreview(id)

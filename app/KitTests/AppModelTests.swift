@@ -44,6 +44,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(outcome, .resumed)
         XCTAssertTrue(model.isSessionPresented)
         XCTAssertEqual(core.calls, ["start INC-2041 100"], "Discard も Start も呼ばない")
+        XCTAssertEqual(core.previews, ["INC-2041 100"], "対応中のチケットでは起動前の内容を取らない")
     }
 
     func testSelectingOtherTicketAsksAndCancelDoesNothing() async {
@@ -93,12 +94,37 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(readState(url)?.active, .init(ticket: a.id, seed: 100))
     }
 
-    func testClosingPreviewDropsIt() async {
+    func testClosingPreviewDropsItAndReopeningChangesSeed() async {
         let model = await makeModel()
         await model.select(a)
         model.isSessionPresented = false
         XCTAssertNil(model.preview)
         XCTAssertEqual(core.calls, [])
+        nextSeed = 101
+        await model.select(a)
+        XCTAssertEqual(model.preview?.seed, 101, "開き直すと seed が変わる")
+    }
+
+    func testPreviewFailureIsNotStartFailure() async {
+        let model = await makeModel()
+        core.previewError = CoreError("bad")
+        let outcome = await model.select(a)
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertEqual(model.notice, .previewFailed("bad"))
+        XCTAssertFalse(model.isSessionPresented)
+    }
+
+    func testStartFailureAfterDiscardFromPreviewKeepsPreview() async {
+        let model = await makeModel()
+        await model.open(a)
+        nextSeed = 200
+        await model.select(b)
+        core.startError = CoreError("boom")
+        let outcome = await model.discardAndStartPreview()
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertNil(model.session)
+        XCTAssertEqual(model.preview?.ticket.id, b.id, "起動前の画面のまま")
+        XCTAssertTrue(model.isSessionPresented)
     }
 
     func testPreviewWhileOtherActiveAsksAtStartAndUsesPreviewSeed() async {
