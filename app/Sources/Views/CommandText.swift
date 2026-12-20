@@ -2,7 +2,7 @@ import PocketKernelKit
 import SwiftUI
 import UIKit
 
-/// チケットの文を出し、バッククォートで囲んだコマンドをコピーのボタンにして下に並べる（PRD UC-2・UC-3、docs/design.md 2.1）。
+/// チケットの文を出し、バッククォートで囲んだコマンドと地の文のパス・URL をコピーのボタンにして下に並べる（PRD UC-2・UC-3、docs/design.md 2.1）。
 /// 文の中の一部のタップは指で押せる大きさにできないので、ボタンは文の下に折り返して並べる。
 struct CommandText: View {
     let text: String

@@ -1,7 +1,7 @@
 import XCTest
 @testable import PocketKernelKit
 
-/// チケットの文のコードスパン（issue #62、docs/design.md 2.1）
+/// チケットの文のコードスパンと、地の文のパス・URL（issue #62・#75、docs/design.md 2.1）
 final class CodeSpanTests: XCTestCase {
     func testNoSpan() {
         XCTAssertEqual(CodeSpan.split("nginx を確認する"), [.plain("nginx を確認する")])
@@ -61,5 +61,53 @@ final class CodeSpanTests: XCTestCase {
         for (text, want) in cases {
             XCTAssertEqual(CodeSpan.plainText(text), want, text)
         }
+    }
+
+    // MARK: 地の文のパスと URL（issue #75）
+
+    private func links(_ t: String) -> [String] {
+        CodeSpan.split(t).compactMap { if case let .code(_, copy) = $0 { return copy } else { return nil } }
+    }
+
+    func testPathInJapaneseSentence() {
+        XCTAssertEqual(CodeSpan.split("ログは /var/log/app/app.log にあります"), [
+            .plain("ログは "), .code(display: "/var/log/app/app.log", copy: "/var/log/app/app.log"), .plain(" にあります"),
+        ])
+        XCTAssertEqual(links("\n/var/log/app/app.log に接続エラー"), ["/var/log/app/app.log"], "日本語が空白無しで続いても止まる")
+    }
+
+    func testTrailingPunctuationAndFullWidthStop() {
+        XCTAssertEqual(links("アプリの設定は /etc/app/app.conf です。"), ["/etc/app/app.conf"])
+        XCTAssertEqual(links("設定は /etc/app/app.conf."), ["/etc/app/app.conf"], "末尾の . を含まない")
+        XCTAssertEqual(links("/etc/a, /etc/b: 両方"), ["/etc/a", "/etc/b"], "末尾の , と : を含まない")
+        XCTAssertEqual(links("/var/log/app（32MB）が"), ["/var/log/app"], "全角の括弧で止まる")
+        XCTAssertEqual(links("場所（/var/log/app）"), ["/var/log/app"], "全角の括弧の直後から始まる")
+        XCTAssertEqual(links("(see /tmp/x)"), ["/tmp/x"])
+    }
+
+    func testURLs() {
+        XCTAssertEqual(links("監視から localhost:8080 への応答が無い"), ["localhost:8080"])
+        XCTAssertEqual(links("http://localhost:8080/health が失敗"), ["http://localhost:8080/health"])
+        XCTAssertEqual(links("https://example.com/a?b=1&c=2。"), ["https://example.com/a?b=1&c=2"])
+    }
+
+    func testPlaceholderKept() {
+        XCTAssertEqual(links("fd は /proc/<PID>/fd/ にある"), ["/proc/<PID>/fd/"])
+    }
+
+    func testNotLinks() {
+        XCTAssertEqual(links("TCP/IP の 1/3 を / で区切る"), [])
+        XCTAssertEqual(links("DB（127.0.0.1:5432）と db.internal:5432"), [])
+        XCTAssertEqual(links("localhost:abc と http:// と https:// だけ"), [])
+        XCTAssertEqual(links("http://a と https://b"), ["http://a", "https://b"])
+        XCTAssertEqual(links("メモリ/CPU の使用率"), [], "日本語の直後の / が 1 つだけなら拾わない")
+        XCTAssertEqual(links("ログは/var/log/app.log"), ["/var/log/app.log"])
+        XCTAssertEqual(links("`ls`/tmp"), ["ls"], "コードスパンの直後からは始めない")
+    }
+
+    func testBackquotesUnchangedAndOrderAndDuplicates() {
+        let t = "`cat /etc/hosts` と /etc/hosts と `ls`、もう一度 /etc/hosts"
+        XCTAssertEqual(CodeSpan.commands(t), ["cat /etc/hosts", "/etc/hosts", "ls"], "囲みの中はそのまま、出てきた順で重複は 1 つ")
+        XCTAssertEqual(CodeSpan.plainText(t), "cat /etc/hosts と /etc/hosts と ls、もう一度 /etc/hosts")
     }
 }
