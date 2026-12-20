@@ -118,7 +118,7 @@ func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOu
 	return c.SessionJSON()
 }
 
-// SessionJSON は今の SessionView を返す。一覧から対応に戻るときに使う。
+// SessionJSON は今の SessionView を返す。報告とリセットの後に、表示を取り直すときに使う。
 func (c *Core) SessionJSON() (string, error) {
 	v, err := c.engine.View()
 	if err != nil {

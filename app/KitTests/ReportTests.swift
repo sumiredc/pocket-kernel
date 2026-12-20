@@ -1,7 +1,7 @@
 import XCTest
 @testable import PocketKernelKit
 
-/// ヒント・リセット・解決の報告・ギブアップ・結果（PRD UC-3〜UC-7）。
+/// ヒント・リセット・解決の報告・ギブアップ・結果（PRD UC-3〜UC-6・UC-8）。
 @MainActor
 final class ReportTests: XCTestCase {
     var core: FakeCore!
@@ -166,7 +166,7 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(model.session?.view?.hints.count, 1)
     }
 
-    // UC-7
+    // UC-8
     func testGiveUpFinishedButFailedInSwiftStillShowsResult() async {
         let model = await makeStartedModel()
         core.giveUpError = CoreError("decode")

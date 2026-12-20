@@ -89,7 +89,7 @@ final class SessionUITests: XCTestCase {
         d.start("INC-2041")
         d.app.buttons["reset"].press(forDuration: 1.2)
         XCTAssertTrue(menuItem("リセット").waitForExistence(timeout: 5), "リセットのボタン")
-        d.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        d.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         d.app.buttons["giveup"].press(forDuration: 1.2)
         XCTAssertTrue(menuItem("ギブアップ").waitForExistence(timeout: 5), "ギブアップのボタン")
     }

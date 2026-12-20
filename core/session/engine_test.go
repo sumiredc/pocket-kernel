@@ -326,6 +326,9 @@ func TestResetClearsRecords(t *testing.T) {
 	if r.HintsOpened != 1 || r.Reports != 0 {
 		t.Fatalf("Review: %+v", r)
 	}
+	if again, err := e.Review(); err != nil || !slices.Equal(again.History, want) {
+		t.Fatalf("終了後の Review: %v %+v", err, again)
+	}
 }
 
 // TestDiscardWhileRestoring は、復元中の Discard が復元を取り消して空きに戻り、

@@ -147,7 +147,7 @@ struct SessionScreen: View {
             .foregroundStyle(.secondary)
             .accessibilityIdentifier("symptom-strip")
             if session.phase == .stopped {
-                Label("環境が止まりました。リセットすると再開できます", systemImage: "power")
+                Label("環境が止まりました。リセットすると使えるようになります", systemImage: "power")
                     .font(.footnote)
                     .frame(maxWidth: .infinity)
                     .padding(8)

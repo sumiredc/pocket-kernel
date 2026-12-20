@@ -287,6 +287,7 @@ public final class AppModel {
         do {
             try await runner.run { try core.reset() }
             guard session === s else { return }
+            // session() が失敗するのは空きのときだけで、ここ（対応中に戻した直後）では起きない
             if let fresh = try? await runner.run({ try core.session() }), session === s { s.view = fresh }
             guard session === s else { return }
             s.phase = .ready
@@ -377,7 +378,7 @@ public final class AppModel {
         return outcome
     }
 
-    // MARK: - ギブアップ（PRD UC-7）
+    // MARK: - ギブアップ（PRD UC-8）
 
     public func giveUp() async {
         guard let core, !isBusy, let s = session, s.phase == .ready || s.phase == .stopped else { return }

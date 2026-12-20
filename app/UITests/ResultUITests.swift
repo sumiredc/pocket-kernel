@@ -1,6 +1,6 @@
 import XCTest
 
-/// ヒント・リセット・解決の報告・ギブアップ・結果（PRD UC-3〜UC-7）。本物の Core で動かす。
+/// ヒント・リセット・解決の報告・ギブアップ・結果（PRD UC-3〜UC-6・UC-8）。本物の Core で動かす。
 @MainActor
 final class ResultUITests: XCTestCase {
     var d: AppDriver!
@@ -43,7 +43,7 @@ final class ResultUITests: XCTestCase {
         XCTAssertTrue(d.app.descendants(matching: .any)["activity-rejected"].waitForExistence(timeout: 5))
     }
 
-    // UC-4・UC-7: リセットとギブアップの確認でキャンセルすると、何も変わらない
+    // UC-4・UC-8: リセットとギブアップの確認でキャンセルすると、何も変わらない
     func testCancelChangesNothing() {
         d.start("INC-2041")
         d.showTerminal()
@@ -63,7 +63,7 @@ final class ResultUITests: XCTestCase {
         XCTAssertTrue(d.waitTerminal(contains: "mark-2", timeout: 2), "キャンセルしたのにリセットした")
     }
 
-    // UC-7 → UC-6
+    // UC-8 → UC-6
     func testGiveUpShowsAnswer() {
         d.start("INC-2041")
         d.showTerminal()
@@ -102,10 +102,19 @@ final class ResultUITests: XCTestCase {
         d.app.buttons["submit-report"].tap()
         XCTAssertTrue(d.app.descendants(matching: .any)["judge-rejected"].waitForExistence(timeout: 60))
         d.app.buttons["調査に戻る"].tap()
+        // リセットの前は、ヒントと差し戻しのアクティビティがある（後で「無い」を確かめる意味を持たせる）
+        d.showTicket()
+        // アクティビティは内容の下にあり、行が画面の外だと要素が無いので、送りながら探す
+        XCTAssertTrue(scrollTo(d.app.descendants(matching: .any)["activity-hint"].firstMatch), "ヒントのアクティビティが無い")
+        XCTAssertTrue(scrollTo(d.app.descendants(matching: .any)["activity-rejected"].firstMatch), "差し戻しのアクティビティが無い")
         d.showTerminal()
         d.type("echo before-$((1+1))")
         XCTAssertTrue(d.waitTerminal(contains: "before-2"))
 
+        // ナビゲーションバーにはリセットとギブアップのボタンがあり、三点リーダーのメニューは無い
+        XCTAssertTrue(d.app.navigationBars.buttons["reset"].exists)
+        XCTAssertTrue(d.app.navigationBars.buttons["giveup"].exists)
+        XCTAssertFalse(d.app.buttons["menu"].exists)
         d.app.buttons["reset"].tap()
         let confirm = d.app.alerts.buttons["リセット"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
@@ -152,7 +161,7 @@ final class ResultUITests: XCTestCase {
         XCTAssertEqual(d.status("INC-2113"), "解決済み")
     }
 
-    /// 結果の画面の List を下に送りながら探す
+    /// List を下に送りながら探す
     private func scrollTo(_ e: XCUIElement) -> Bool {
         for _ in 0..<6 {
             if e.exists && e.isHittable { return true }

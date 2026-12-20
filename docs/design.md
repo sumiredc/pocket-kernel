@@ -232,7 +232,7 @@ func NewCore(imagePath, ticketsDir string) (*Core, error)
 
 func (c *Core) ListTicketsJSON() (string, error)                    // 一覧に出す項目だけ（2.1 の id〜target_minutes）
 func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOutput) (string, error) // SessionView
-func (c *Core) SessionJSON() (string, error)                        // 今の SessionView。一覧から対応に戻るとき
+func (c *Core) SessionJSON() (string, error)                        // 今の SessionView。報告とリセットの後に取り直す
 func (c *Core) OpenHint() (string, error)                           // 次の段階のヒントを開き、SessionView を返す。すべて開いた後はエラー
 func (c *Core) WriteInput(data []byte) error
 func (c *Core) Resize(rows, cols int) error
