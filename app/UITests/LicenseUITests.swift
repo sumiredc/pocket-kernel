@@ -13,10 +13,12 @@ final class LicenseUITests: XCTestCase {
 
     func testAppLicenseShowsTextAndReleaseSource() {
         let app = d.app
+        XCTAssertTrue(app.navigationBars.buttons["daily-record"].exists, "ツールバーの項目を探せている")
         XCTAssertFalse(app.navigationBars.buttons["licenses"].exists, "ツールバーには置かない")
         // 一覧の最後にあるので、出るまで下へ送る
         let licenses = app.buttons["licenses"]
         for _ in 0..<5 where !licenses.isHittable { app.swipeUp() }
+        XCTAssertTrue(licenses.isHittable, "一覧の最後にライセンスの行が出ない")
         licenses.tap()
         XCTAssertTrue(app.navigationBars["ライセンス"].waitForExistence(timeout: 10))
         let row = app.buttons["license-app/pocket-kernel"]
