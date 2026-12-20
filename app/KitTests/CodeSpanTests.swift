@@ -79,6 +79,7 @@ final class CodeSpanTests: XCTestCase {
     func testTrailingPunctuationAndFullWidthStop() {
         XCTAssertEqual(links("アプリの設定は /etc/app/app.conf です。"), ["/etc/app/app.conf"])
         XCTAssertEqual(links("設定は /etc/app/app.conf."), ["/etc/app/app.conf"], "末尾の . を含まない")
+        XCTAssertEqual(links("/etc/a, /etc/b: 両方"), ["/etc/a", "/etc/b"], "末尾の , と : を含まない")
         XCTAssertEqual(links("/var/log/app（32MB）が"), ["/var/log/app"], "全角の括弧で止まる")
         XCTAssertEqual(links("場所（/var/log/app）"), ["/var/log/app"], "全角の括弧の直後から始まる")
         XCTAssertEqual(links("(see /tmp/x)"), ["/tmp/x"])
@@ -97,7 +98,11 @@ final class CodeSpanTests: XCTestCase {
     func testNotLinks() {
         XCTAssertEqual(links("TCP/IP の 1/3 を / で区切る"), [])
         XCTAssertEqual(links("DB（127.0.0.1:5432）と db.internal:5432"), [])
-        XCTAssertEqual(links("localhost:abc と http:// だけ"), [])
+        XCTAssertEqual(links("localhost:abc と http:// と https:// だけ"), [])
+        XCTAssertEqual(links("http://a と https://b"), ["http://a", "https://b"])
+        XCTAssertEqual(links("メモリ/CPU の使用率"), [], "日本語の直後の / が 1 つだけなら拾わない")
+        XCTAssertEqual(links("ログは/var/log/app.log"), ["/var/log/app.log"])
+        XCTAssertEqual(links("`ls`/tmp"), ["ls"], "コードスパンの直後からは始めない")
     }
 
     func testBackquotesUnchangedAndOrderAndDuplicates() {
