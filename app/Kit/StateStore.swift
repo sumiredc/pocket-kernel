@@ -16,11 +16,27 @@ public struct SavedState: Codable, Equatable, Sendable {
     public var resolved: [String] = []
     public var active: Entry?
     public var interrupted: Entry?
+    /// 暦日（`yyyy-MM-dd`）ごとの解決の回数（PRD UC-9）。解き直しも数える。時刻は残さない
+    public var daily: [String: Int] = [:]
 
-    public init(resolved: [String] = [], active: Entry? = nil, interrupted: Entry? = nil) {
+    public init(resolved: [String] = [], active: Entry? = nil, interrupted: Entry? = nil, daily: [String: Int] = [:]) {
         self.resolved = resolved
         self.active = active
         self.interrupted = interrupted
+        self.daily = daily
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, resolved, active, interrupted, daily }
+
+    // 自動の Decodable はキーが欠けると読めず、StateStore が空から始め直して解決済みの記録まで消える。
+    // daily を足す前のファイルも読めるように、daily だけは無ければ空にする
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        resolved = try c.decode([String].self, forKey: .resolved)
+        active = try c.decodeIfPresent(Entry.self, forKey: .active)
+        interrupted = try c.decodeIfPresent(Entry.self, forKey: .interrupted)
+        daily = try c.decodeIfPresent([String: Int].self, forKey: .daily) ?? [:]
     }
 }
 
@@ -29,10 +45,16 @@ public struct SavedState: Codable, Equatable, Sendable {
 public final class StateStore {
     public private(set) var state: SavedState
     private let url: URL
+    private let now: () -> Date
+    private let calendar: Calendar
 
     /// url のファイルを読む。無い・読めないときは空から始める。
-    public init(url: URL) {
+    /// now と calendar は、解決した日を決めるのに使う（テストで日付を固定するため外から渡せる）。
+    /// 既定の autoupdatingCurrent は、起動した後に端末のタイムゾーンが変わっても追従する（.current は作った時点のまま）。
+    public init(url: URL, now: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent) {
         self.url = url
+        self.now = now
+        self.calendar = calendar
         if let data = try? Data(contentsOf: url),
            let saved = try? JSONDecoder().decode(SavedState.self, from: data) {
             state = saved
@@ -64,9 +86,13 @@ public final class StateStore {
     }
 
     /// 解決した、またはギブアップした。解決済みは取り消されない（PRD 5.5）。
+    /// 解決したときは、その日の解決の回数を 1 増やす。解決済みのチケットの解き直しも数える（PRD UC-9）。
     public func finished(ticket: String, resolved: Bool) {
         state.active = nil
-        if resolved, !state.resolved.contains(ticket) { state.resolved.append(ticket) }
+        if resolved {
+            if !state.resolved.contains(ticket) { state.resolved.append(ticket) }
+            state.daily[DayKey(now(), calendar: calendar).text, default: 0] += 1
+        }
         save()
     }
 

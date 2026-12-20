@@ -49,6 +49,11 @@ struct TicketListView: View {
             ToolbarItemGroup(placement: .topBarLeading) {
                 progress
                 // 右側は絞り込みと並び替えで埋まり、狭い画面ではまとめられて見つけにくくなるので左に置く
+                NavigationLink { DailyRecordView(counts: model.saved.daily) } label: {
+                    Label("記録", systemImage: "calendar")
+                }
+                .named("記録")
+                .accessibilityIdentifier("daily-record")
                 NavigationLink { LicenseListView() } label: {
                     Label("ライセンス", systemImage: "doc.text")
                 }

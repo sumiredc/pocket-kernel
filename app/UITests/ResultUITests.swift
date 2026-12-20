@@ -159,6 +159,15 @@ final class ResultUITests: XCTestCase {
         d.launch()
         d.app.buttons["解決済み 1"].tap()
         XCTAssertEqual(d.status("INC-2113"), "解決済み")
+
+        // 草（PRD UC-9）: 解決した日のマスが 1 件になり、連続日数が 1 になる。保存ファイルは空から始まる。
+        // テストが日付をまたいで走ると落ちうる
+        d.app.buttons["daily-record"].tap()
+        XCTAssertTrue(d.app.navigationBars["記録"].waitForExistence(timeout: 10))
+        let today = d.app.descendants(matching: .any)["day-today"].firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        XCTAssertTrue(today.label.hasSuffix(" 1 件"), today.label)
+        XCTAssertEqual(d.app.descendants(matching: .any)["streak-current"].firstMatch.value as? String, "1")
     }
 
     /// List を下に送りながら探す

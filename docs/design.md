@@ -1,7 +1,7 @@
 # 設計 — Linux トラブルシューティング実戦道場（iOS アプリ）
 
 [PRD](../PRD.md) の要件を「どう作るか」に落とした設計の正。構成・チケットのデータ形式・Go と Swift の間の API・状態遷移・採点・履歴・保存・ビルド・品質テスト・ライセンス表示を決める。
-要件（何を保証し、利用者が何をするか）は PRD、画面の見た目と流れは [モック](../mock/index.html)、製品のコアの実測値は [実測値](measurements.md)、技術検証のときの go-linux の値は [検証結果](../spikes/go-linux/README.md) が正で、ここには書き写さない。
+要件（何を保証し、利用者が何をするか）は PRD、画面の見た目と流れはアプリ（[モック](../mock/index.html) は実装の前の見本で、更新しない）、製品のコアの実測値は [実測値](measurements.md)、技術検証のときの go-linux の値は [検証結果](../spikes/go-linux/README.md) が正で、ここには書き写さない。
 
 - 状態: 初版。Phase 1 で確かめたことは各節に書いた
 
@@ -55,7 +55,7 @@ flowchart TB
 | `image/` | 同梱イメージの Dockerfile |
 | `tickets-sample/` | 公開してよい見本のチケット（Easy・Medium・Hard を 1 件ずつ）。開発と品質テストに使う |
 | `scripts/` | イメージと `.xcframework` と Xcode プロジェクトを作るスクリプト、文書のリンクを確かめるスクリプト |
-| `mock/` | 画面の見た目と流れを示す HTML のモック。テストは持たない |
+| `mock/` | 実装の前の画面の見本の HTML。更新せず、テストも持たない |
 | `spikes/` | 技術検証。製品のコードからは参照しない |
 | `.github/` | CI（GitHub Actions）と Dependabot の設定 |
 
@@ -369,17 +369,17 @@ sequenceDiagram
 
 ## 7. 端末に保存するもの
 
-Swift が、解決済みのチケット、対応中のチケット、中断したチケットを 1 つの JSON ファイルに保存する。
+Swift が、解決済みのチケット、対応中のチケット、中断したチケット、日ごとに解決した回数を 1 つの JSON ファイルに保存する。
 
 ```json
-{ "version": 1, "resolved": ["INC-2041"], "active": { "ticket": "INC-2033", "seed": 18342 }, "interrupted": null }
+{ "version": 1, "resolved": ["INC-2041"], "active": { "ticket": "INC-2033", "seed": 18342 }, "interrupted": null, "daily": { "2026-12-20": 2 } }
 ```
 
 | 時点 | 書き込み |
 |---|---|
 | アプリが起動した | `active` が残っていれば `interrupted` に移し、`active` を消す。中断として扱う（PRD Q-07） |
 | `Start` が成功した | `active` を書く。始めたのが `interrupted` と同じチケットなら `interrupted` を消す（PRD UC-2） |
-| `Report` が `resolved` を返した、または `GiveUp` した | `active` を消す。`resolved` なら `resolved` に足す |
+| `Report` が `resolved` を返した、または `GiveUp` した | `active` を消す。`resolved` なら `resolved` に足し、`daily` のその日の回数を 1 増やす（解き直しも数える。PRD UC-9） |
 | `Discard` した（別のチケットのための破棄・一覧に戻る前の破棄・始め直しの前） | `active` を消す |
 | 中断の表示を閉じた | `interrupted` を消す（PRD UC-1） |
 
@@ -387,6 +387,8 @@ Swift が、解決済みのチケット、対応中のチケット、中断し�
 - **`active` と `interrupted` を分ける。** 1 つにすると、中断が残ったまま別のチケットを始めたときに中断の記録が上書きされて消えるため（PRD 5.5 では、中断は始め直すか閉じるまで残る）
 - **結果画面では `active` を持たない。** 「終了」の状態では VM が動いておらず、PRD 5.5 の「対応中」に当たらないため。結果画面でアプリが終了しても中断にはならない
 - `Start` が失敗したときは何も書かない（PRD UC-2「どのチケットの状態も変わらない」）
+- **`daily` は暦日の文字列（`yyyy-MM-dd`）ごとの回数で、時刻は残さない。** 日は端末のその時のタイムゾーンで決め、文字列はグレゴリオ暦で作る（端末の暦が和暦などでも西暦にそろえる）。草と連続日数は、画面を開いたときにここから計算する
+- **`daily` が無いファイルも読む。** `daily` を足す前に保存したファイルを、解決済みの記録を失わずに読むため。`version` は 1 のまま
 - 置き場所は Application Support。アクティビティ・履歴・絞り込みの条件は保存しない（PRD 4 章）
 
 ---
