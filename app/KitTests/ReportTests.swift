@@ -16,7 +16,7 @@ final class ReportTests: XCTestCase {
         let model = AppModel(store: StateStore(url: url), makeTerminal: { RecordingTerminal() },
                              randomSeed: { [unowned self] in nextSeed })
         await model.attach(core: core)
-        await model.select(a)
+        await model.open(a)
         return model
     }
 
@@ -193,7 +193,7 @@ final class ReportTests: XCTestCase {
         await model.giveUp()
         XCTAssertNotNil(model.result)
         // 結果の画面を経ずに一覧から始めても、前の結果が対応画面のページに出ない
-        await model.select(Fixtures.tickets[1])
+        await model.open(Fixtures.tickets[1])
         XCTAssertNil(model.result)
         XCTAssertNotNil(model.session)
     }

@@ -118,6 +118,20 @@ func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOu
 	return c.SessionJSON()
 }
 
+// PreviewJSON は、環境を起動せずに、seed で具体化した内容を SessionView の形で返す（状態は空き）。
+// 起動前の画面で内容を見せ、同じ seed で Start するために使う。VM を使わないので、どの状態でも呼べる。
+func (c *Core) PreviewJSON(ticketID string, seed int64) (string, error) {
+	t, ok := c.tickets[ticketID]
+	if !ok {
+		return "", fmt.Errorf("mobile: チケット %q が無い", ticketID)
+	}
+	inst, err := t.Instantiate(seed)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(session.PreviewView(inst))
+}
+
 // SessionJSON は今の SessionView を返す。報告とリセットの後に、表示を取り直すときに使う。
 func (c *Core) SessionJSON() (string, error) {
 	v, err := c.engine.View()

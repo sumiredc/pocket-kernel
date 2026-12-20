@@ -231,6 +231,7 @@ type TerminalOutput interface {
 func NewCore(imagePath, ticketsDir string) (*Core, error)
 
 func (c *Core) ListTicketsJSON() (string, error)                    // 一覧に出す項目だけ（2.1 の id〜target_minutes）
+func (c *Core) PreviewJSON(ticketID string, seed int64) (string, error) // 環境を起動せずに具体化した SessionView（状態は空き）。起動前の画面に使う
 func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOutput) (string, error) // SessionView
 func (c *Core) SessionJSON() (string, error)                        // 今の SessionView。報告とリセットの後に取り直す
 func (c *Core) OpenHint() (string, error)                           // 次の段階のヒントを開き、SessionView を返す。すべて開いた後はエラー
@@ -245,7 +246,7 @@ func (c *Core) Discard() error
 
 | JSON | 中身 | 正解を含むか |
 |---|---|---|
-| SessionView | 状態（4 章）、番号・件名など一覧の項目、seed、具体化した内容、選択肢（`id` と文、並び順どおり）、ヒントの段階数と開いたヒントの文、報告回数 | 含まない |
+| SessionView | 状態（4 章）、番号・件名など一覧の項目、seed、具体化した内容、選択肢（`id` と文、並び順どおり）、ヒントの段階数と開いたヒントの文、報告回数。`PreviewJSON` では状態は空き、ヒントと報告は 0 | 含まない |
 | ReportResult | `outcome`（`resolved` / `rejected` / `unverified`）、報告回数。`rejected` のときだけ `env_ok` と `cause_ok` | 含まない（どちらを満たしていないかだけ） |
 | Review | 解決かギブアップか、開いたヒントの段階数、報告回数、正解の選択肢、解説、模範手順、コマンドの履歴 | 含む |
 
@@ -292,8 +293,11 @@ stateDiagram-v2
 
 図から読み取ること: VM が動くのは「対応中」と「採点中」だけで、別の VM を作る「起動中」と「復元中」には、前の VM が必ず閉じられている。「終了」に入った時点で VM は閉じている。
 
+チケットを開いてから「対応を開始」を押すまでの「起動前」は、Swift の画面だけの状態で、コアの状態には無い。Swift は開いたときに seed を決めて `PreviewJSON` で内容を出し、開始で同じ seed の `Start` を呼ぶ（PRD UC-2）。起動前のチケットは対応中ではないので、保存しない（7 章）。
+
 | 操作 | 受け付ける状態 | それ以外の状態で呼ばれたら |
 |---|---|---|
+| `PreviewJSON` | すべて | ―（VM を使わず、状態を変えない） |
 | `Start` | 空き | エラー。Swift は利用者に確認してから `Discard` を呼び、続けて `Start` を呼ぶ（PRD UC-2） |
 | `Report` | 対応中 | 採点中ならエラー（PRD UC-5 の 2 回目を受け付けない） |
 | `Reset` | 対応中・停止 | エラー |

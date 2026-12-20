@@ -4,7 +4,6 @@ import SwiftUI
 /// チケットの一覧（PRD UC-1）。
 struct TicketListView: View {
     @Bindable var model: AppModel
-    @State private var discardTarget: TicketSummary?
 
     var body: some View {
         List {
@@ -65,23 +64,11 @@ struct TicketListView: View {
             }
         }
         .disabled(model.isBusy)
-        // alert にする。iOS 26 の confirmationDialog はキャンセルのボタンを出さず、外を押して閉じる形になるため
-        .alert(discardTitle, isPresented: discardShown, presenting: discardTarget) { ticket in
-            Button("キャンセル", role: .cancel) {}
-            Button("破棄して開始", role: .destructive) { Task { await model.discardAndStart(ticket) } }
-        } message: { _ in
-            Text("対応中の環境は失われます")
-        }
     }
 
+    /// 対応中のチケットなら続きに戻り、それ以外は起動前の画面を開く。破棄の確認は起動前の画面の開始で出す
     private func open(_ ticket: TicketSummary) async {
-        if await model.select(ticket) == .confirmDiscard { discardTarget = ticket }
-    }
-
-    private var discardTitle: String { "\(model.session?.ticket.id ?? "") を破棄しますか？" }
-
-    private var discardShown: Binding<Bool> {
-        Binding(get: { discardTarget != nil }, set: { if !$0 { discardTarget = nil } })
+        await model.select(ticket)
     }
 
     private var progress: some View {

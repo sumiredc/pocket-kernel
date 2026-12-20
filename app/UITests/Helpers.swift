@@ -17,12 +17,20 @@ final class AppDriver {
 
     func ticket(_ id: String) -> XCUIElement { app.buttons["ticket-\(id)"] }
 
-    /// 一覧からチケットを選び、対応画面が出るまで待つ
+    /// 一覧でチケットを開き、起動前の画面で「対応を開始」を押して、起動が終わるまで待つ（PRD UC-2）
     func start(_ id: String) {
+        openPreview(id)
+        app.buttons["start-session"].tap()
+        XCTAssertTrue(app.buttons["reset"].waitForExistence(timeout: 60), "起動が終わらない（対応画面のリセットが出ない）")
+    }
+
+    /// 一覧でチケットを開き、起動前の画面が出るまで待つ
+    func openPreview(_ id: String) {
         let row = ticket(id)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        XCTAssertTrue(app.navigationBars[id].waitForExistence(timeout: 60), "対応画面が出ない")
+        XCTAssertTrue(app.buttons["start-session"].waitForExistence(timeout: 10), "起動前の画面が出ない")
+        XCTAssertTrue(app.navigationBars[id].exists)
     }
 
     var terminal: XCUIElement { app.textViews["terminal-view"] }

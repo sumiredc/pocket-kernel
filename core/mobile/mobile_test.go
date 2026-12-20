@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sumiredc/pocket-kernel/core/session"
 )
 
 func imagePath() string {
@@ -190,5 +193,45 @@ func TestReviewHistoryIsArrayWithoutCommands(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(g), &r); err != nil || r.History == nil {
 		t.Fatalf("history が配列でない: %v %s", err, g)
+	}
+}
+
+// 起動前の内容は VM を使わずに作れ、同じ seed の Start の内容と一致する。対応中でも呼べる（PRD UC-2）
+func TestPreviewMatchesStartAndWorksWhileActive(t *testing.T) {
+	c := newCore(t)
+	before, err := c.PreviewJSON("TST-1", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pv session.View
+	if err := json.Unmarshal([]byte(before), &pv); err != nil {
+		t.Fatal(err)
+	}
+	if pv.State != session.StateIdle || pv.Reports != 0 || len(pv.Hints) != 0 {
+		t.Fatalf("起動前は空き・ヒント 0・報告 0: %+v", pv)
+	}
+	if _, err := c.SessionJSON(); err == nil {
+		t.Fatal("PreviewJSON で環境が起動している（SessionJSON が空きで失敗しない）")
+	}
+	started, err := c.Start("TST-1", 42, 24, 80, &recorder{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sv session.View
+	if err := json.Unmarshal([]byte(started), &sv); err != nil {
+		t.Fatal(err)
+	}
+	if pv.Title != sv.Title || pv.Symptom != sv.Symptom || pv.HintTotal != sv.HintTotal || !reflect.DeepEqual(pv.Causes, sv.Causes) || pv.Seed != sv.Seed {
+		t.Fatalf("起動前と起動後で内容が違う:\n%+v\n%+v", pv, sv)
+	}
+	// 対応中でも、別の seed の内容を作れ、対応中の環境は変わらない
+	if _, err := c.PreviewJSON("TST-1", 7); err != nil {
+		t.Fatalf("対応中に PreviewJSON が失敗: %v", err)
+	}
+	if v, err := c.SessionJSON(); err != nil || !strings.Contains(v, `"seed":42`) {
+		t.Fatalf("PreviewJSON で対応中の環境が変わった: %v %s", err, v)
+	}
+	if _, err := c.PreviewJSON("NOPE", 1); err == nil {
+		t.Fatal("無いチケットで失敗しない")
 	}
 }

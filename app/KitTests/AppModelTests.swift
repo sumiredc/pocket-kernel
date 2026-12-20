@@ -27,7 +27,7 @@ final class AppModelTests: XCTestCase {
 
     func testStartWritesActiveAndOpensSession() async {
         let model = await makeModel()
-        let outcome = await model.select(a)
+        let outcome = await model.open(a)
         XCTAssertEqual(outcome, .started)
         XCTAssertEqual(core.calls, ["start INC-2041 100"])
         XCTAssertEqual(model.status(of: a.id), .active)
@@ -38,18 +38,19 @@ final class AppModelTests: XCTestCase {
 
     func testSelectingActiveTicketResumesWithoutCalls() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         model.isSessionPresented = false
-        let outcome = await model.select(a)
+        let outcome = await model.open(a)
         XCTAssertEqual(outcome, .resumed)
         XCTAssertTrue(model.isSessionPresented)
         XCTAssertEqual(core.calls, ["start INC-2041 100"], "Discard も Start も呼ばない")
+        XCTAssertEqual(core.previews, ["INC-2041 100"], "対応中のチケットでは起動前の内容を取らない")
     }
 
     func testSelectingOtherTicketAsksAndCancelDoesNothing() async {
         let model = await makeModel()
-        await model.select(a)
-        let outcome = await model.select(b)
+        await model.open(a)
+        let outcome = await model.open(b)
         XCTAssertEqual(outcome, .confirmDiscard)
         XCTAssertEqual(core.calls, ["start INC-2041 100"], "確認の前には何も呼ばない（キャンセルなら何も変わらない）")
         XCTAssertEqual(model.status(of: a.id), .active)
@@ -57,7 +58,7 @@ final class AppModelTests: XCTestCase {
 
     func testDiscardAndStartCallsInOrder() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         nextSeed = 200
         let outcome = await model.discardAndStart(b)
         XCTAssertEqual(outcome, .started)
@@ -66,13 +67,90 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.status(of: b.id), .active)
     }
 
-    func testStartFailureChangesNothing() async {
+    // MARK: 起動前の画面（issue #77）
+
+    func testSelectOpensPreviewWithoutStarting() async {
         let model = await makeModel(saved: SavedState(resolved: ["INC-2113"]))
-        core.startError = CoreError("boom")
+        let before = readState(url)
+        let outcome = await model.select(a)
+        XCTAssertEqual(outcome, .preview)
+        XCTAssertEqual(core.calls, [], "選んだだけでは環境を起動しない")
+        XCTAssertEqual(core.previews, ["INC-2041 100"])
+        XCTAssertEqual(model.preview?.seed, 100)
+        XCTAssertTrue(model.isSessionPresented)
+        XCTAssertNil(model.session)
+        XCTAssertEqual(model.status(of: a.id), .new)
+        XCTAssertEqual(readState(url), before, "何も保存しない")
+    }
+
+    func testStartPreviewUsesSeedChosenWhenOpened() async {
+        let model = await makeModel()
+        await model.select(a)
+        nextSeed = 999
+        let outcome = await model.startPreview()
+        XCTAssertEqual(outcome, .started)
+        XCTAssertEqual(core.calls, ["start INC-2041 100"], "開いたときの seed で起動する")
+        XCTAssertNil(model.preview, "起動したら起動前の画面は捨てる")
+        XCTAssertEqual(readState(url)?.active, .init(ticket: a.id, seed: 100))
+    }
+
+    func testClosingPreviewDropsItAndReopeningChangesSeed() async {
+        let model = await makeModel()
+        await model.select(a)
+        model.isSessionPresented = false
+        XCTAssertNil(model.preview)
+        XCTAssertEqual(core.calls, [])
+        nextSeed = 101
+        await model.select(a)
+        XCTAssertEqual(model.preview?.seed, 101, "開き直すと seed が変わる")
+    }
+
+    func testPreviewFailureIsNotStartFailure() async {
+        let model = await makeModel()
+        core.previewError = CoreError("bad")
         let outcome = await model.select(a)
         XCTAssertEqual(outcome, .failed)
-        XCTAssertNil(model.session)
+        XCTAssertEqual(model.notice, .previewFailed("bad"))
         XCTAssertFalse(model.isSessionPresented)
+    }
+
+    func testStartFailureAfterDiscardFromPreviewKeepsPreview() async {
+        let model = await makeModel()
+        await model.open(a)
+        nextSeed = 200
+        await model.select(b)
+        core.startError = CoreError("boom")
+        let outcome = await model.discardAndStartPreview()
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertNil(model.session)
+        XCTAssertEqual(model.preview?.ticket.id, b.id, "起動前の画面のまま")
+        XCTAssertTrue(model.isSessionPresented)
+    }
+
+    func testPreviewWhileOtherActiveAsksAtStartAndUsesPreviewSeed() async {
+        let model = await makeModel()
+        await model.open(a)
+        nextSeed = 200
+        let opened = await model.select(b)
+        XCTAssertEqual(opened, .preview, "開くのは確認なしでできる")
+        XCTAssertEqual(model.status(of: a.id), .active, "開いただけでは対応中の環境は変わらない")
+        let asked = await model.startPreview()
+        XCTAssertEqual(asked, .confirmDiscard)
+        XCTAssertEqual(core.calls, ["start INC-2041 100"])
+        nextSeed = 300
+        let started = await model.discardAndStartPreview()
+        XCTAssertEqual(started, .started)
+        XCTAssertEqual(core.calls, ["start INC-2041 100", "discard", "start INC-2087 200"], "開いたときの seed で起動する")
+    }
+
+    func testStartFailureKeepsPreviewAndChangesNothing() async {
+        let model = await makeModel(saved: SavedState(resolved: ["INC-2113"]))
+        core.startError = CoreError("boom")
+        let outcome = await model.open(a)
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertNil(model.session)
+        XCTAssertTrue(model.isSessionPresented, "起動前の画面のまま知らせる")
+        XCTAssertEqual(model.preview?.seed, 100)
         XCTAssertEqual(model.notice, .startFailed("boom"))
         XCTAssertEqual(model.status(of: a.id), .new)
         XCTAssertEqual(readState(url)?.active, nil)
@@ -81,7 +159,7 @@ final class AppModelTests: XCTestCase {
 
     func testStartFailureAfterDiscardDoesNotRestoreDiscarded() async {
         let model = await makeModel(saved: SavedState(resolved: ["INC-2041"]))
-        await model.select(a)
+        await model.open(a)
         core.startError = CoreError("boom")
         let outcome = await model.discardAndStart(b)
         XCTAssertEqual(outcome, .failed)
@@ -102,7 +180,7 @@ final class AppModelTests: XCTestCase {
 
     func testInterruptedRowHiddenWhileOtherActive() async {
         let model = await makeModel(saved: SavedState(active: .init(ticket: a.id, seed: 7)))
-        await model.select(b)
+        await model.open(b)
         XCTAssertNil(model.interruptedTicket)
         XCTAssertEqual(model.status(of: a.id), .interrupted, "中断の記録は残る")
     }
@@ -116,7 +194,7 @@ final class AppModelTests: XCTestCase {
 
     func testResetSuccessClearsTerminal() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         await model.reset()
         XCTAssertTrue(core.calls.contains("reset"))
         XCTAssertEqual(model.session?.phase, .ready)
@@ -126,7 +204,7 @@ final class AppModelTests: XCTestCase {
 
     func testResetFailureThenRestartUsesSameSeed() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         core.resetError = CoreError("restore failed")
         await model.reset()
         XCTAssertEqual(model.session?.phase, .broken)
@@ -137,7 +215,7 @@ final class AppModelTests: XCTestCase {
 
     func testResetFailureThenLeaveDiscards() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         core.resetError = CoreError("restore failed")
         await model.reset()
         await model.leaveAfterBroken()
@@ -150,7 +228,7 @@ final class AppModelTests: XCTestCase {
 
     func testMachineStoppedKeepsActiveAndAllowsReset() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         core.lastEvents?.machineStopped()
         await drainMain()
         XCTAssertEqual(model.session?.phase, .stopped)
@@ -161,7 +239,7 @@ final class AppModelTests: XCTestCase {
 
     func testOutputGoesToSessionTerminal() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         core.lastEvents?.output(Data("hello".utf8))
         await drainMain()
         XCTAssertEqual(String(decoding: terminals.last!.fed, as: UTF8.self), "hello")
@@ -169,7 +247,7 @@ final class AppModelTests: XCTestCase {
 
     func testStaleEventsAfterDiscardAreDropped() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         let old = core.lastEvents
         let oldTerminal = terminals.last!
         await model.discardAndStart(b)
@@ -185,7 +263,7 @@ final class AppModelTests: XCTestCase {
         let model = await makeModel()
         // 起動中に破棄された対応の Start の戻り値は捨てる
         core.duringStart = { _ in onMainDuringCoreCall { await model.discardCurrent() } }
-        let outcome = await model.select(a)
+        let outcome = await model.open(a)
         XCTAssertEqual(outcome, .failed)
         XCTAssertNil(model.session)
         XCTAssertNil(readState(url)?.active)
@@ -193,7 +271,7 @@ final class AppModelTests: XCTestCase {
 
     func testWriteOnlyWhenReady() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         model.write(Data("ls\n".utf8))
         core.lastEvents?.machineStopped()
         await drainMain()
@@ -206,14 +284,14 @@ final class AppModelTests: XCTestCase {
         let model = await makeModel()
         core.startError = CoreError("canceled")
         core.duringStart = { _ in onMainDuringCoreCall { await model.discardCurrent() } }
-        let outcome = await model.select(a)
+        let outcome = await model.open(a)
         XCTAssertEqual(outcome, .failed)
         XCTAssertNil(model.notice, "破棄した対応の失敗は知らせない")
     }
 
     func testStaleResetSuccessAfterDiscardIsDropped() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         core.duringReset = { onMainDuringCoreCall { await model.discardCurrent() } }
         await model.reset()
         XCTAssertNil(model.session)
@@ -223,7 +301,7 @@ final class AppModelTests: XCTestCase {
 
     func testStaleResetFailureAfterDiscardIsDropped() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         let old = model.session!
         core.resetError = CoreError("restore failed")
         core.duringReset = { onMainDuringCoreCall { await model.discardCurrent() } }
@@ -235,13 +313,13 @@ final class AppModelTests: XCTestCase {
     // レビューで見つかった順の入れ替わり: 復元中に一覧から始めると、どの対応のものでもない VM が残りうる
     func testNoStartWhileResetting() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         var during: [SelectOutcome] = []
         core.duringReset = {
             onMainDuringCoreCall {
                 XCTAssertTrue(model.isBusy)
                 during.append(await model.discardAndStart(self.b))
-                during.append(await model.select(Fixtures.tickets[2]))
+                during.append(await model.open(Fixtures.tickets[2]))
             }
         }
         await model.reset()
@@ -253,12 +331,12 @@ final class AppModelTests: XCTestCase {
 
     func testNoSecondStartWhileDiscardIsPending() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         let first = Task { await model.discardAndStart(self.b) }
         // Discard を待っている間に別のチケットを押しても受け付けない
         await Task.yield()
         XCTAssertTrue(model.isBusy)
-        let second = await model.select(Fixtures.tickets[2])
+        let second = await model.open(Fixtures.tickets[2])
         XCTAssertEqual(second, .failed)
         _ = await first.value
         XCTAssertEqual(core.calls, ["start INC-2041 100", "discard", "start INC-2087 100"])
@@ -270,14 +348,14 @@ final class AppModelTests: XCTestCase {
             events.machineStopped()
             Thread.sleep(forTimeInterval: 0.05)
         }
-        await model.select(a)
+        await model.open(a)
         await drainMain()
         XCTAssertEqual(model.session?.phase, .stopped)
     }
 
     func testResetClearsTerminalBeforeCallingCore() async {
         let model = await makeModel()
-        await model.select(a)
+        await model.open(a)
         var clearsDuringReset = -1
         core.duringReset = { [unowned self] in
             DispatchQueue.main.sync { MainActor.assumeIsolated { clearsDuringReset = self.terminals.last!.clears } }

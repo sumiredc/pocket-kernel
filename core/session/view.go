@@ -72,12 +72,22 @@ func causeViews(cs []ticket.Cause) []CauseView {
 
 // view は e.mu を持って呼ぶ。
 func (e *Engine) view() View {
-	t := e.inst.Ticket
+	return newView(e.inst, e.state, e.hints, e.reports)
+}
+
+// PreviewView は、環境を起動する前に見せる内容（PRD UC-2）。状態は空き、ヒントの段階数と報告の回数は 0。
+// VM を使わないので、Engine がどの状態でも作れる。
+func PreviewView(inst *ticket.Instance) View {
+	return newView(inst, StateIdle, 0, 0)
+}
+
+func newView(inst *ticket.Instance, state State, hints, reports int) View {
+	t := inst.Ticket
 	return View{
-		State: e.state, ID: t.ID, Title: t.Title, Source: t.Source, Reporter: t.Reporter, Host: t.Host,
+		State: state, ID: t.ID, Title: t.Title, Source: t.Source, Reporter: t.Reporter, Host: t.Host,
 		ReceivedMinutes: t.ReceivedMinutes, Difficulty: t.Difficulty, Genre: t.Genre, TargetMinutes: t.TargetMinutes,
-		Seed: e.inst.Seed, Symptom: e.inst.Symptom, Causes: causeViews(e.inst.Causes),
-		HintTotal: len(e.inst.Hints), Hints: slices.Clone(e.inst.Hints[:e.hints]), Reports: e.reports,
+		Seed: inst.Seed, Symptom: inst.Symptom, Causes: causeViews(inst.Causes),
+		HintTotal: len(inst.Hints), Hints: slices.Clone(inst.Hints[:hints]), Reports: reports,
 	}
 }
 

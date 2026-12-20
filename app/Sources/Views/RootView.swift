@@ -38,6 +38,9 @@ struct RootView: View {
                             // 別の画面を present すると、その present が落ちることがあるため
                             if let result = model.result {
                                 ResultScreen(model: model, result: result)
+                            } else if let preview = model.preview {
+                                // 別のチケットが対応中でも、開いたチケットの起動前の画面を出す
+                                PreviewScreen(model: model, preview: preview)
                             } else if let session = model.session {
                                 SessionScreen(model: model, session: session)
                             }
@@ -63,6 +66,11 @@ struct RootView: View {
         } message: {
             if case .startFailed(let message) = model.notice { Text(message) }
         }
+        .alert("チケットを開けませんでした", isPresented: previewFailedShown) {
+            Button("OK") { model.notice = nil }
+        } message: {
+            if case .previewFailed(let message) = model.notice { Text(message) }
+        }
         .alert("結果を表示できませんでした", isPresented: resultUnavailableShown) {
             Button("OK") { model.notice = nil }
         } message: {
@@ -76,6 +84,13 @@ struct RootView: View {
     private var resultUnavailableShown: Binding<Bool> {
         Binding(get: {
             if case .resultUnavailable = model.notice { return true }
+            return false
+        }, set: { if !$0 { model.notice = nil } })
+    }
+
+    private var previewFailedShown: Binding<Bool> {
+        Binding(get: {
+            if case .previewFailed = model.notice { return true }
             return false
         }, set: { if !$0 { model.notice = nil } })
     }
