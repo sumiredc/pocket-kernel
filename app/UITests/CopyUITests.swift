@@ -1,6 +1,6 @@
 import XCTest
 
-/// チケットのコマンドのコピー（issue #62、PRD UC-2・UC-3）。見本の INC-2041 は、ヒント 1 にコマンドが無く、ヒント 2 に 1 つある
+/// チケットのコマンドとパスのコピー（issue #62・#75、PRD UC-2・UC-3）。見本の INC-2041 は、ヒント 1 にコマンドが無く、ヒント 2 に 1 つある
 @MainActor
 final class CopyUITests: XCTestCase {
     var d: AppDriver!
@@ -53,6 +53,24 @@ final class CopyUITests: XCTestCase {
         sleep(3)
         let screen = (d.terminal.value as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         XCTAssertTrue(screen.hasSuffix(cmd), "貼った後に実行されている（最後の行がコマンドで終わらない）: \(screen.suffix(200))")
+    }
+
+    /// 囲んでいないパスもコピーできる（issue #75）。見本の INC-2087 の内容は、地の文に /var/log/app/app.log と /etc/app/app.conf がある
+    func testPlainPathInSymptomCopiesAndPastes() {
+        d.start("INC-2087")
+        let button = d.app.buttons["copy-symptom-1"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        let path = command(of: button)
+        XCTAssertEqual(path, "/var/log/app/app.log")
+        XCTAssertEqual(command(of: d.app.buttons["copy-symptom-2"]), "/etc/app/app.conf", "句点を含まない")
+        button.tap()
+        XCTAssertTrue(toastShown(), "「コピーしました」が出ない")
+        d.showTerminal()
+        d.terminal.press(forDuration: 1.0)
+        let paste = pasteItem()
+        XCTAssertTrue(paste.waitForExistence(timeout: 5), "ターミナルの長押しにペーストが無い")
+        paste.tap()
+        XCTAssertTrue(d.waitTerminal(contains: path, timeout: 5), "貼ったパスが出ない")
     }
 
     // 識別子 toast はリセットの知らせと同じなので、文でも見分ける

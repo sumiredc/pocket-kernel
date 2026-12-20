@@ -1,7 +1,7 @@
 import Foundation
 
-/// チケットの文の 1 片。バッククォートで囲んだ部分（コードスパン）と、それ以外の地の文に分ける
-/// （docs/design.md 2.1 のバッククォートの約束）。markdown としては読まない。`*` や `_` を解釈すると、チケットの文が変わるため。
+/// チケットの文の 1 片。バッククォートで囲んだ部分（コードスパン）と、地の文の中で見つけたパス・URL を
+/// コピーできる部分にし、それ以外を地の文にする（docs/design.md 2.1 のバッククォートの約束）。markdown としては読まない。`*` や `_` を解釈すると、チケットの文が変わるため。
 public enum TextSegment: Equatable, Sendable {
     case plain(String)
     /// display は画面に出す文字（バッククォートの中のまま）。copy はコピーする文字（前後の空白を除き、中の改行を空白 1 つにしたもの）
@@ -21,7 +21,66 @@ public enum CodeSpan {
     /// - バッククォート 1 つで始まり、次のバッククォートで終わる。改行をまたいでもよい
     /// - コピーする文字が空になるもの（空・空白だけ）はコードスパンにせず、バッククォートごと地の文に残す
     /// - 閉じていないバッククォートは、地の文に文字のまま残す
+    /// - バッククォートの外の地の文からは、絶対パスと URL を見つけてコードスパンと同じ扱いにする（`links`）
     public static func split(_ text: String) -> [TextSegment] {
+        splitBackquotes(text).flatMap { seg -> [TextSegment] in
+            if case let .plain(s) = seg { return links(s) }
+            return [seg]
+        }
+    }
+
+    // MARK: パスと URL
+
+    /// パスと URL に含める文字。全角の文字・空白で止まる（「/var/log/app（32MB）」の括弧や「です。」を拾わない）
+    private static let linkChars = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-~<>:?=&%+@#")
+    /// 末尾にあれば外す文字（文の区切りの記号）
+    private static let trailing = Set(".,:")
+
+    /// 地の文を、絶対パス・URL とそれ以外に分ける。
+    /// - 始まるのは、行頭・空白・ASCII 以外の文字・`(` の直後だけ（`TCP/IP` や `1/3` の途中の `/` から拾わない）
+    /// - 絶対パスは `/` の後に 1 文字以上続くもの。URL は `http://`・`https://`・`localhost:数字` で始まるもの
+    /// - ホスト名やホストとポートの組（`db.internal:5432` など）は普通の語と見分けにくいので拾わない
+    static func links(_ text: String) -> [TextSegment] {
+        let chars = Array(text)
+        var out: [TextSegment] = []
+        var plain = ""
+        var i = 0
+        while i < chars.count {
+            if canStart(chars, i), let end = linkEnd(chars, i) {
+                if !plain.isEmpty { out.append(.plain(plain)); plain = "" }
+                let link = String(chars[i ..< end])
+                out.append(.code(display: link, copy: link))
+                i = end
+            } else {
+                plain.append(chars[i])
+                i += 1
+            }
+        }
+        if !plain.isEmpty { out.append(.plain(plain)) }
+        return out
+    }
+
+    private static func canStart(_ chars: [Character], _ i: Int) -> Bool {
+        guard i > 0 else { return true }
+        let prev = chars[i - 1]
+        return prev.isWhitespace || !prev.isASCII || prev == "("
+    }
+
+    /// i から始まるパス・URL の終わり（含まない位置）。無ければ nil
+    private static func linkEnd(_ chars: [Character], _ i: Int) -> Int? {
+        var end = i
+        while end < chars.count, linkChars.contains(chars[end]) { end += 1 }
+        while end > i, trailing.contains(chars[end - 1]) { end -= 1 }
+        let word = String(chars[i ..< end])
+        if word.hasPrefix("/") { return word.count >= 2 ? end : nil }
+        if word.hasPrefix("http://") || word.hasPrefix("https://") { return word.count > 8 ? end : nil }
+        if word.hasPrefix("localhost:"), let c = word.dropFirst("localhost:".count).first, c.isASCII, c.isNumber { return end }
+        return nil
+    }
+
+    // MARK: バッククォート
+
+    private static func splitBackquotes(_ text: String) -> [TextSegment] {
         var out: [TextSegment] = []
         var plain = ""
         var rest = Substring(text)
