@@ -72,11 +72,20 @@ final class ResultUITests: XCTestCase {
         giveUp()
         XCTAssertTrue(d.app.descendants(matching: .any)["result-giveup"].waitForExistence(timeout: 30))
         XCTAssertGreaterThan(correctIDs().count, 0)
-        for id in ["explanation", "steps"] {
+        // 解説と模範手順は、バッククォートを出さずにコマンドを等幅にし、コピーのボタンを付ける（issue #76）
+        for id in ["explanation", "step-1"] {
             let text = d.app.staticTexts[id]
             XCTAssertTrue(scrollTo(text), "\(id) が出ない")
             XCTAssertFalse(text.label.isEmpty, "\(id) が空")
+            XCTAssertFalse(text.label.contains("`"), "\(id) にバッククォートが出ている: \(text.label)")
         }
+        // INC-2041 の手順 1 のコマンドは出題で変わる
+        let copyStep = d.app.buttons["copy-step-1-1"]
+        XCTAssertTrue(scrollTo(copyStep), "手順 1 のコピーのボタンが無い")
+        XCTAssertTrue(["ps aux | grep nginx をコピー", "nginx -t をコピー"].contains(copyStep.label), copyStep.label)
+        copyStep.tap()
+        let toast = d.app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'toast' AND label == 'コピーしました'")).firstMatch
+        XCTAssertTrue(toast.exists || toast.waitForExistence(timeout: 2), "「コピーしました」が出ない")
         XCTAssertTrue(scrollTo(d.app.staticTexts["echo pk-$((40+2))"]), "入力したコマンドが出る")
         // 下の大きなボタンで一覧に戻る
         d.app.buttons["result-back-to-list"].tap()

@@ -42,14 +42,21 @@ struct CommandText: View {
         }
     }
 
-    // 地の文はそのまま、コードは等幅で出す（大きさは親のフォントを引き継ぐ）。バッククォートは出さない
+    // 地の文はそのまま、コードは等幅に背景色を付けて出す（大きさは親のフォントを引き継ぐ）。バッククォートは出さない。
+    // 部分ごとの背景色は Text の修飾子では付けられないので、AttributedString の属性で付ける
     private var styled: Text {
         CodeSpan.split(text).reduce(Text(lead)) { acc, seg in
             switch seg {
             case let .plain(s): Text("\(acc)\(Text(s))")
-            case let .code(display, _): Text("\(acc)\(Text(display).monospaced())")
+            case let .code(display, _): Text("\(acc)\(Text(Self.code(display)).monospaced())")
             }
         }
+    }
+
+    private static func code(_ s: String) -> AttributedString {
+        var a = AttributedString(s)
+        a.backgroundColor = Color(.tertiarySystemFill)
+        return a
     }
 
     private func copy(_ cmd: String) {
