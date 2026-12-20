@@ -188,7 +188,7 @@ jobs:
         with:
           name: base-img
           path: ${{ github.workspace }}/build
-      # Release のビルドは licenses.json が無いと止まり、UI テストはライセンスの画面で中身を確かめる
+      # Release と Measure のビルドは licenses.json が無いと止まる
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: licenses-json
@@ -272,7 +272,7 @@ jobs:
         with:
           name: base-img
           path: ${{ github.workspace }}/build
-      # Release のビルドは licenses.json が無いと止まり、UI テストはライセンスの画面で中身を確かめる
+      # UI テストはライセンスの画面で licenses.json の中身を確かめる
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: licenses-json
@@ -300,7 +300,7 @@ jobs:
           echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       # UI テストは本物の Core と VM で動く。並列に動かし（xcodebuild がシミュレータを複製し、テストのクラスごとに割り振る）、
-      # VM も同時に UI_TEST_WORKERS 台動く。台数は、runner の CPU とメモリで VM の起動が遅くなりすぎない数を実測で選んだ。
+      # VM も同時に UI_TEST_WORKERS 台動く。台数は、runner の CPU とメモリで VM の起動が遅くなりすぎない数にする（TODO: PR の CI の実測で決める）。
       # いちばん長いクラスより短くはならないので、長いクラスは内容ごとに分けている（app/UITests）。
       # ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがあるので、
       # 失敗したテストは 1 回だけやり直す。UI テストは失敗するとテストのプロセスが起動し直すので、やり直しも新しいプロセスで動かす
