@@ -24,7 +24,9 @@ final class ListFlowUITests: SessionTestCase {
         XCTAssertTrue(d.waitTerminal(contains: "started-2"))
         d.backToList()
         XCTAssertEqual(d.status("INC-2041"), "対応中")
-        d.app.buttons["resume-active"].tap()
+        let resume = d.app.buttons["resume-active"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        resume.tap()
         XCTAssertTrue(d.app.navigationBars["INC-2041"].waitForExistence(timeout: 10))
         d.showTerminal()
         XCTAssertTrue(d.waitTerminal(contains: "started-2"), "同じ環境のターミナルに戻っていない")

@@ -74,15 +74,24 @@ final class AppDriver {
         let cleared = NSPredicate { obj, _ in !(((obj as? XCUIElement)?.value as? String ?? "").contains(mark)) }
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: cleared, object: terminal)], timeout: 10), .completed,
                        "ターミナルの前の出力が消えない")
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: app.buttons["reset"])
-        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 60), .completed, "リセットが終わらない")
-        XCTAssertFalse(app.alerts["リセットできませんでした"].exists, "リセットに失敗した")
+        // 失敗するとボタンは押せないまま失敗の確認が出るので、どちらかを待つ
+        let failed = app.alerts["リセットできませんでした"]
+        let done = NSPredicate { [app] _, _ in app.buttons["reset"].isEnabled || failed.exists }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: done, object: nil)], timeout: 60), .completed, "リセットが終わらない")
+        XCTAssertFalse(failed.exists, "リセットに失敗した")
     }
 
     /// 解決の報告の判定を待つ。解決・差し戻し・確かめられない（採点の時間切れなど）のどれかが出るまで待ち、
-    /// 期待と違えばその名前で落とす（どれも出ないまま待ち続けると、何が起きたか分からない）
-    func waitJudge(_ expected: String, timeout: TimeInterval = 90) {
+    /// 期待と違えばその名前で落とす（どれも出ないまま待ち続けると、何が起きたか分からない）。
+    /// 報告のシートは前の判定を、次の採点が始まるまで出したままにする。前の判定があるときは stale に渡し、
+    /// それが消えて採点が始まってから数える（消える前に見ると、前の判定を今回のものと取り違える）
+    func waitJudge(_ expected: String, stale: String? = nil, timeout: TimeInterval = 90) {
         let ids = ["result-resolved", "judge-rejected", "judge-unverified"]
+        if let stale {
+            let old = app.descendants(matching: .any)[stale].firstMatch
+            let started = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: old)
+            XCTAssertEqual(XCTWaiter().wait(for: [started], timeout: 30), .completed, "前の判定が消えない（採点が始まらない）")
+        }
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if let shown = ids.first(where: { app.descendants(matching: .any)[$0].firstMatch.exists }) {
@@ -102,7 +111,7 @@ final class AppDriver {
         let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["ペースト", "Paste"])).firstMatch
         XCTAssertTrue(paste.waitForExistence(timeout: 5), "ターミナルの長押しにペーストが無い")
         paste.tap()
-        XCTAssertTrue(waitTerminal(contains: text, timeout: 5), "貼った文字列が出ない: \(text)")
+        XCTAssertTrue(waitTerminal(contains: text), "貼った文字列が出ない: \(text)")
         app.typeText(" ; echo pasted-$((1+1))\n")
         XCTAssertTrue(waitTerminal(contains: "pasted-2"), "貼った時点で実行されている（続けて打ったコマンドと 1 つにならない）")
     }

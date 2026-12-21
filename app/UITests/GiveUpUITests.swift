@@ -20,8 +20,8 @@ final class GiveUpUITests: ResultTestCase {
             d.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         }
 
-        // 確認でキャンセルすると何も変わらない。リセットはコアを呼ぶ前にターミナルを消し、ギブアップは結果の画面に移るので、
-        // 両方を押した後もターミナルに出力が残っていて対応画面のままなら、どちらも起きていない
+        // 確認でキャンセルすると何も変わらない。リセットはコアを呼ぶ前にターミナルを消すので、出力が残っていればリセットは起きていない。
+        // ギブアップが起きていれば、続く giveUp() でボタンか確認が出ずに落ちる
         d.showTerminal()
         d.type("echo pk-$((40+2))")
         XCTAssertTrue(d.waitTerminal(contains: "pk-42"))
@@ -50,7 +50,7 @@ final class GiveUpUITests: ResultTestCase {
         }
         // INC-2041 の手順 1 のコマンドは出題で変わる。コピーと貼り付けの仕組みは CopyUITests で確かめる
         let copyStep = d.app.buttons["copy-step-1-1"]
-        XCTAssertTrue(scrollTo(copyStep), "手順 1 のコピーのボタンが無い")
+        XCTAssertTrue(scrollTo(copyStep, toTap: false), "手順 1 のコピーのボタンが無い")
         XCTAssertTrue(["ps aux | grep nginx", "nginx -t"].contains(d.copied(by: copyStep)), copyStep.label)
         XCTAssertTrue(scrollTo(d.app.staticTexts["echo pk-$((40+2))"], toTap: false), "入力したコマンドが出る")
         d.app.buttons["result-back-to-list"].tap()

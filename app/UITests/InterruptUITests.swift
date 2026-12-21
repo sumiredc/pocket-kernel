@@ -10,7 +10,9 @@ final class InterruptUITests: SessionTestCase {
         d.app.terminate()
         d.launch()
         XCTAssertEqual(d.status("INC-2041"), "中断")
-        d.app.buttons["restart-interrupted"].tap()
+        let restart = d.app.buttons["restart-interrupted"]
+        XCTAssertTrue(restart.waitForExistence(timeout: 10))
+        restart.tap()
         XCTAssertTrue(d.app.navigationBars["INC-2041"].waitForExistence(timeout: 60))
         XCTAssertTrue(d.app.buttons["reset"].waitForExistence(timeout: 60), "起動が終わらない")
     }

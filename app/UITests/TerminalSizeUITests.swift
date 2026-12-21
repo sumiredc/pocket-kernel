@@ -1,13 +1,14 @@
 import XCTest
 
 /// ターミナルの大きさ（PRD UC-2）: キーボードを閉じると行が増え、回転すると桁が変わり、それがゲストに伝わる。
-/// ゲストで大きさを 1 秒ごとに同じ行へ書き直し、変わるまで待つ（閉じた後や回転の後に打ち直さずに測れる）
+/// ゲストで大きさを 1 秒ごとに同じ行へ書き直し、変わるまで待つ（閉じた後や回転の後に打ち直さずに測れる）。
+/// ループはテストが終わるまで回る（アプリごと止まる）ので、テストの側に見えない締め切りを作らない
 @MainActor
 final class TerminalSizeUITests: SessionTestCase {
     func testHideKeyboardAndRotationResizeTerminal() {
         d.start("INC-2041")
         d.showTerminal()
-        d.type(#"clear; i=0; while [ $i -lt 60 ]; do printf '\rrows-%s-end cols-%s-end ' $(stty size); sleep 1; i=$((i+1)); done"#)
+        d.type(#"clear; while :; do printf '\rrows-%s-end cols-%s-end ' $(stty size); sleep 1; done"#)
         let measured = NSPredicate { obj, _ in
             let v = (obj as? XCUIElement)?.value as? String ?? ""
             return self.rows(in: v) != nil && self.cols(in: v) != nil

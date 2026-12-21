@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// ヒントのコマンドのコピー（PRD UC-2・UC-3）。見本の INC-2041 は、ヒント 1 にコマンドが無く、ヒント 2 に 1 つある
@@ -9,6 +10,8 @@ final class CopyUITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
+        // シミュレータのクリップボードに前のテストの文字列が残っていると、コピーが効かなくても貼れてしまう
+        UIPasteboard.general.string = ""
         d = AppDriver()
         d.launch()
     }
