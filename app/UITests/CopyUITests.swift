@@ -57,7 +57,6 @@ final class CopyUITests: XCTestCase {
 
     /// 囲んでいないパスもコピーできる（issue #75）。見本の INC-2087 の内容は、地の文に /var/log/app/app.log と /etc/app/app.conf がある
     func testPlainPathInSymptomCopiesAndPastes() {
-        XCTFail("一時: CI のやり直しと成果物を確かめるため、わざと失敗させる（マージしない）")
         d.start("INC-2087")
         let button = d.app.buttons["copy-symptom-1"]
         XCTAssertTrue(button.waitForExistence(timeout: 10))
