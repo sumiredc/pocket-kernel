@@ -129,6 +129,16 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(model.status(of: a.id), .resolved)
     }
 
+    // UC-1 事後条件: 解決済みは、アプリを起動し直しても（同じ保存ファイルで作り直しても）残る
+    func testResolvedSurvivesRelaunch() async {
+        let model = await makeStartedModel()
+        core.nextReport = Fixtures.result("resolved")
+        _ = await model.report(causeIDs: ["a"])
+        let relaunched = AppModel(store: StateStore(url: url), makeTerminal: { RecordingTerminal() }, randomSeed: { 1 })
+        await relaunched.attach(core: FakeCore())
+        XCTAssertEqual(relaunched.status(of: a.id), .resolved)
+    }
+
     func testResolvedIsRecordedEvenIfReviewFails() async {
         let model = await makeStartedModel()
         core.nextReport = Fixtures.result("resolved")

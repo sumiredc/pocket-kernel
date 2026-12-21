@@ -63,21 +63,55 @@ final class AppDriver {
         XCTAssertTrue(app.navigationBars["チケット"].waitForExistence(timeout: 10))
     }
 
-    /// seed で決まる内容の指紋。症状の文と、報告の選択肢の並び順。
-    /// 症状だけだと別の seed でも一致しうる（INC-2041 はポートが 4 通り）ので、並び順も合わせて比べる
-    func contentFingerprint() -> String {
-        showTicket()
-        let symptom = app.descendants(matching: .any)["symptom"].firstMatch
-        XCTAssertTrue(symptom.waitForExistence(timeout: 10))
-        let text = symptom.label
-        app.buttons["report"].tap()
-        XCTAssertTrue(app.buttons["submit-report"].waitForExistence(timeout: 5))
-        let order = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'cause-'"))
-            .allElementsBoundByIndex.map(\.identifier)
-        app.swipeDown(velocity: .fast)
-        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["submit-report"])
-        XCTAssertEqual(XCTWaiter().wait(for: [closed], timeout: 5), .completed, "報告のシートが閉じない")
-        return text + "|" + order.joined(separator: ",")
+    /// リセットを確認して押し、終わるまで待つ（PRD UC-4）。「リセットしました」の知らせは 1.5 秒で消えるので待たない。
+    /// リセットはコアを呼ぶ前にターミナルを消し、終わるとリセットのボタンが押せるように戻るので、その 2 つを順に待つ。
+    /// mark はリセットの前にターミナルに出ていた文字列
+    func resetAndWait(clearing mark: String) {
+        app.buttons["reset"].tap()
+        let confirm = app.alerts.buttons["リセット"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "リセットの確認が出ない")
+        confirm.tap()
+        let cleared = NSPredicate { obj, _ in !(((obj as? XCUIElement)?.value as? String ?? "").contains(mark)) }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: cleared, object: terminal)], timeout: 10), .completed,
+                       "ターミナルの前の出力が消えない")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: app.buttons["reset"])
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 60), .completed, "リセットが終わらない")
+        XCTAssertFalse(app.alerts["リセットできませんでした"].exists, "リセットに失敗した")
+    }
+
+    /// 解決の報告の判定を待つ。解決・差し戻し・確かめられない（採点の時間切れなど）のどれかが出るまで待ち、
+    /// 期待と違えばその名前で落とす（どれも出ないまま待ち続けると、何が起きたか分からない）
+    func waitJudge(_ expected: String, timeout: TimeInterval = 90) {
+        let ids = ["result-resolved", "judge-rejected", "judge-unverified"]
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let shown = ids.first(where: { app.descendants(matching: .any)[$0].firstMatch.exists }) {
+                XCTAssertEqual(shown, expected, "判定が期待と違う")
+                return
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTFail("判定が出ない（\(ids.joined(separator: "・")) のどれも出ない）")
+    }
+
+    /// ターミナルを長押しして貼り、貼っただけでは実行されないことを確かめる。
+    /// 貼った後に「 ; echo pasted-2 を出すコマンド」と改行を打つ。貼った行が実行されずに残っていれば 1 つのコマンドになって pasted-2 が出る。
+    /// 貼った時点で実行されていれば、行頭の ; で構文の誤りになり出ない（時間で「起きないこと」を待たない）
+    func pasteAndCheckNotRun(expect text: String) {
+        terminal.press(forDuration: 1.0)
+        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["ペースト", "Paste"])).firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 5), "ターミナルの長押しにペーストが無い")
+        paste.tap()
+        XCTAssertTrue(waitTerminal(contains: text, timeout: 5), "貼った文字列が出ない: \(text)")
+        app.typeText(" ; echo pasted-$((1+1))\n")
+        XCTAssertTrue(waitTerminal(contains: "pasted-2"), "貼った時点で実行されている（続けて打ったコマンドと 1 つにならない）")
+    }
+
+    /// 「<コマンド> をコピー」のラベルからコマンドを取り出す
+    func copied(by button: XCUIElement) -> String {
+        let label = button.label
+        XCTAssertTrue(label.hasSuffix(" をコピー"), "ラベルの形が違う: \(label)")
+        return String(label.dropLast(" をコピー".count))
     }
 
     func status(_ id: String) -> String? {

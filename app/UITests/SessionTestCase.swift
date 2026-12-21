@@ -11,11 +11,6 @@ class SessionTestCase: XCTestCase {
         d.launch()
     }
 
-    /// 長押しで出る名前。押せない項目として出るので、同じ名前のボタンそのものと区別できる
-    func menuItem(_ name: String) -> XCUIElement {
-        d.app.buttons.matching(NSPredicate(format: "label == %@ AND enabled == false", name)).firstMatch
-    }
-
     func waitKeyboard(shown: Bool, timeout: TimeInterval = 5) -> Bool {
         let p = NSPredicate(format: shown ? "count > 0" : "count == 0")
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: d.app.keyboards)], timeout: timeout) == .completed
