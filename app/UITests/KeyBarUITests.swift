@@ -11,7 +11,7 @@ final class KeyBarUITests: SessionTestCase {
         // ↑ で前のコマンドが出る
         d.type("echo up-$((5+5))")
         XCTAssertTrue(d.waitTerminal(contains: "up-10"))
-        d.app.buttons["key-↑"].tap()
+        d.tapKey("key-↑")
         d.app.typeText("\n")
         let twice = NSPredicate { obj, _ in
             ((obj as? XCUIElement)?.value as? String ?? "").components(separatedBy: "up-10").count - 1 >= 2
@@ -21,7 +21,7 @@ final class KeyBarUITests: SessionTestCase {
 
         // Ctrl はソフトウェアキーボードの次の 1 文字に効き、その後は戻る
         d.type("sleep 30; echo slept-$((2*3))")
-        d.app.buttons["key-Ctrl"].tap()
+        d.tapKey("key-Ctrl")
         d.app.typeText("c")
         d.type("echo after-$((2*4))")
         XCTAssertTrue(d.waitTerminal(contains: "after-8", timeout: 10), "Ctrl+C で sleep が止まっていない")
@@ -29,12 +29,12 @@ final class KeyBarUITests: SessionTestCase {
         XCTAssertEqual(d.app.buttons["key-Ctrl"].value as? String, "オフ", "Ctrl は 1 文字の後に戻る")
 
         // 閉じるボタンでキーボードを閉じると、ターミナルが下まで広がる。Ctrl をオンにしたまま閉じても、また開いたときはオフ
-        d.app.buttons["key-Ctrl"].tap()
+        d.tapKey("key-Ctrl")
         XCTAssertEqual(d.app.buttons["key-Ctrl"].value as? String, "オン")
         let hints = d.app.buttons["hints"]
         let before = d.terminal.frame
         XCTAssertLessThanOrEqual(before.maxY, hints.frame.minY, "閉じる前からターミナルがヒントのバーに重なっている")
-        d.app.buttons["key-hide-keyboard"].tap()
+        d.tapKey("key-hide-keyboard")
         XCTAssertTrue(waitKeyboard(shown: false), "キーボードが閉じない")
         // キーボードが消えた後もレイアウトの追従が続くことがあるので、高さが増えるのを待つ
         let grew = NSPredicate { obj, _ in ((obj as? XCUIElement)?.frame.height ?? 0) > before.height }

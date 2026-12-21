@@ -35,9 +35,28 @@ final class AppDriver {
 
     var terminal: XCUIElement { app.textViews["terminal-view"] }
 
+    /// シートが閉じる途中だと、切り替えのタップが効かないことがある（CI で見た）。出なければ 1 回だけ押し直す
     func showTerminal() {
-        app.segmentedControls["session-tabs"].buttons.element(boundBy: 1).tap()
-        XCTAssertTrue(terminal.waitForExistence(timeout: 10))
+        let tab = app.segmentedControls["session-tabs"].buttons.element(boundBy: 1)
+        tab.tap()
+        if !terminal.waitForExistence(timeout: 5) { tab.tap() }
+        XCTAssertTrue(terminal.waitForExistence(timeout: 10), "ターミナルに切り替わらない")
+    }
+
+    /// 補助バーのキーを押す。バーは横に送れる列で、送った位置によってはキーが見えない（CI で見た）ので、押せるまで送る
+    func tapKey(_ id: String) {
+        let key = app.buttons[id]
+        XCTAssertTrue(key.waitForExistence(timeout: 5), "補助バーに \(id) が無い")
+        let width = app.windows.firstMatch.frame.width
+        for _ in 0..<6 where !key.isHittable {
+            let y = key.frame.midY
+            // キーが右にはみ出ていれば左へ、左にはみ出ていれば右へ送る
+            let (from, to) = key.frame.midX > width / 2 ? (0.4, 0.05) : (0.05, 0.4)
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: width * from, dy: y))
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: width * to, dy: y)))
+        }
+        XCTAssertTrue(key.isHittable, "補助バーの \(id) が押せる位置に来ない")
+        key.tap()
     }
 
     func showTicket() {

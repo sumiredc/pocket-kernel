@@ -19,7 +19,7 @@ final class TerminalSizeUITests: SessionTestCase {
         let rowsBefore = rows(in: value)!
         let colsBefore = cols(in: value)!
 
-        d.app.buttons["key-hide-keyboard"].tap()
+        d.tapKey("key-hide-keyboard")
         let moreRows = NSPredicate { obj, _ in (self.rows(in: (obj as? XCUIElement)?.value as? String ?? "") ?? 0) > rowsBefore }
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: moreRows, object: d.terminal)], timeout: 20), .completed,
                        "キーボードを閉じても行数が増えない（閉じる前 \(rowsBefore)）")
