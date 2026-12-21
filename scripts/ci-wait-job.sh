@@ -22,7 +22,7 @@ while :; do
   elapsed=$(( $(date +%s) - start ))
   # API が一時的に失敗しても、待つ上限の中ではもう一度聞く
   if job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
-      --jq "[.jobs[] | select(.name == \"$name\")][0] | \"\(.status) \(.conclusion)\"" 2>/dev/null); then
+      --jq "[.jobs[] | select(.name == \"${name}\")][0] | \"\(.status) \(.conclusion)\"" 2>/dev/null); then
     read -r status conclusion <<< "$job"
   else
     status=unknown conclusion=
@@ -30,20 +30,20 @@ while :; do
   case "$status" in
     completed)
       if [ "$conclusion" = success ]; then
-        echo "「$name」が成功した（待った時間: $elapsed 秒）"
+        echo "「${name}」が成功した（待った時間: ${elapsed} 秒）"
         exit 0
       fi
-      echo "::error::「$name」が成功しなかった: $conclusion"
+      echo "::error::「${name}」が成功しなかった: $conclusion"
       exit 1
       ;;
     in_progress) started=1 ;;
   esac
   if [ -z "${started:-}" ] && [ "$elapsed" -ge "$START_LIMIT" ]; then
-    echo "::error::「$name」が $START_LIMIT 秒たっても始まらない（runner が空かない。ほかの実行が終わってからやり直す）"
+    echo "::error::「${name}」が ${START_LIMIT} 秒たっても始まらない（runner が空かない。ほかの実行が終わってからやり直す）"
     exit 1
   fi
   if [ "$elapsed" -ge "$TOTAL_LIMIT" ]; then
-    echo "::error::「$name」が $TOTAL_LIMIT 秒たっても終わらない（状態: $status）"
+    echo "::error::「${name}」が ${TOTAL_LIMIT} 秒たっても終わらない（状態: ${status}）"
     exit 1
   fi
   sleep "$INTERVAL"
