@@ -1,6 +1,6 @@
 import XCTest
 
-/// 対応画面の UI テストの共通の準備と道具。テストは持たない（並列のテストはクラス単位で割り振られるので、内容ごとにクラスを分けている）。
+/// 対応画面の UI テストの共通の準備と道具。テストは持たない。CI でクラスごとに組へ振り分けられるよう（scripts/ui-test-shards.sh）、内容ごとにクラスを分けている。
 @MainActor
 class SessionTestCase: XCTestCase {
     var d: AppDriver!

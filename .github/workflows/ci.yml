@@ -157,7 +157,7 @@ jobs:
         run: go test ./...
 
   # core を .xcframework にし、app/ をビルドする（docs/design.md 1 章）。実機での実行は CI ではできない。
-  # iOS のビルドの検査（Measure と実機向けの Release）と単体テスト。UI テスト（ios-test）と互いに依存しないので、別の runner で同時に流す
+  # iOS のビルドの検査（Measure と実機向けの Release）。テスト（ios-test）と互いに依存しないので、別の runner で同時に流す
   ios-build:
     name: iOS build
     needs: [image]
@@ -213,7 +213,7 @@ jobs:
           test -f "$bin" || { echo "::error::$bin が無い"; exit 1; }
           strings "$bin" | grep -q 'MeasureView' || { echo "::error::Measure の実行ファイルに計測の画面のコードが無い"; exit 1; }
       # 実機（iphoneos）向けの Release。iPhone の SDK とシミュレータの SDK では使えるシステムの関数が違い、
-      # シミュレータ向けが通っても実機向けのリンクだけが失敗することがある。テストの結果を取れるよう、ジョブの最後に置く。
+      # シミュレータ向けが通っても実機向けのリンクだけが失敗することがある。
       # 署名はしない（コンパイルとリンクを見る）。利用者に届く実行ファイルなので、計測のコードが無いことも確かめる
       - name: Build app (Release, device)
         run: |
@@ -225,7 +225,6 @@ jobs:
             exit 1
           fi
 
-  # UI テスト。本物の Core と VM で動くので、ios-build と分けて同時に流す
   # 単体テストと UI テスト。1 台の runner でシミュレータを複数動かすと、メモリ（7GB）が足りずスワップして 1 件ずつより遅くなったので、
   # UI テストは組ごとに別の runner（シミュレータ 1 台）で流す。組は scripts/ui-test-shards.sh が持つ
   ios-test:
@@ -302,17 +301,17 @@ jobs:
           echo "起動を待った時間: $(( $(date +%s) - start )) 秒"
       # ユニットテストは偽物の Core を使い結果が決まっているので、やり直さない（やり直すと本当の壊れを隠す）
       - name: Unit tests
-        # シミュレータの起動に数分かかるので、起動する組のどれか 1 つで流す。UI テストのいちばん短い組にする
+        # 偽物の Core で動き 1 分ほどで終わる。どの組でもよいので、組 3 で流す
         if: matrix.shard == 3
         run: xcodebuild test-without-building -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelKitTests
       # UI テストは本物の Core と VM で動く。この組のクラスだけを流す。ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがあるので、
       # 失敗したテストは 1 回だけやり直す。UI テストは失敗するとテストのプロセスが起動し直すので、やり直しも新しいプロセスで動かす
       # （-test-repetition-relaunch-enabled が無いと、起動し直した時点でやり直しが消える）。この設定では 1 件でも失敗すると
-      # UI テストを全部もう一度動かすので、そのときだけ時間が約 2 倍になる。
+      # この組の UI テストを全部もう一度動かすので、そのときだけ時間が約 2 倍になる。
       # やり直したテストは warning に名前を出し、結果のバンドルを成果物に残す。不安定なテストを隠さないため。
       # VM の起動中にアプリが応答しなくなる失敗の原因を見分けるため、テストの間はマシンとアプリの様子を数秒おきに
       # samples.log に記録し、失敗かやり直しがあったときはシミュレータと Mac のログ、クラッシュとハングの報告も集めて、
-      # 成果物 ui-tests-diagnostics に残す。記録とログの収集が失敗しても、この手順の結果は xcodebuild の終了コードのままにする。
+      # 成果物 ui-tests-diagnostics-<組> に残す。記録とログの収集が失敗しても、この手順の結果は xcodebuild の終了コードのままにする。
       # samples.log の読み方。各記録は「=== <エポック秒>」で始まり、xcresult の操作の時刻と照らし合わせられる
       # - app threads: アプリのスレッドごとの CPU。最初の行がメインスレッド。Go のコアも同じプロセスにあるので、
       #   メインスレッドが高ければメインスレッドの詰まり、メインスレッド以外（主に Go）が高ければ VM、全部ほぼ 0 なら
@@ -330,6 +329,8 @@ jobs:
           # この組の -only-testing を配列にする（1 行に 1 つ出る）
           only=()
           while read -r arg; do only+=("$arg"); done < <(scripts/ui-test-shards.sh args "${{ matrix.shard }}")
+          # 空のまま流すと -only-testing が無くなり、全部のテストが流れて通ってしまう
+          [ "${#only[@]}" -gt 0 ] || { echo "::error::組 ${{ matrix.shard }} のテストのクラスが無い（scripts/ui-test-shards.sh）"; exit 1; }
           set +e
           xcodebuild test-without-building -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO "${only[@]}" -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES -resultBundlePath "$rb"
           status=$?

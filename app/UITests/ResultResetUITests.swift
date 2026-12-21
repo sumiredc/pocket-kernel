@@ -1,6 +1,6 @@
 import XCTest
 
-/// リセットで記録が消え、その後に解決できる（PRD UC-4 → UC-5 → UC-6）。時間のかかる 1 件なので、並列で割り振れるようクラスを分けている。
+/// リセットで記録が消え、その後に解決できる（PRD UC-4 → UC-5 → UC-6）。時間のかかる 1 件なので、CI の組（scripts/ui-test-shards.sh）に別に振り分けられるようクラスを分けている。
 @MainActor
 final class ResultResetUITests: ResultTestCase {
     // UC-4 → UC-5 → UC-6、続けて UC-1 の事後条件。リセットでヒント・報告・アクティビティ・履歴が消える
