@@ -16,20 +16,27 @@ final class ListFlowUITests: SessionTestCase {
         d.backToList()
         XCTAssertEqual(d.status("INC-2041"), "新規", "開いて戻っただけでは状態が変わらない")
 
-        // UC-2: 開始すると対応画面がチケット側で開く。一覧に戻っても環境は残り、対応中の行から同じ対応に戻れる
+        // UC-2: 開始すると対応画面がターミナル側で開く。一覧に戻っても環境は残り、対応中の行から同じ対応に、ターミナル側で戻れる
         d.start("INC-2041")
-        XCTAssertTrue(d.app.descendants(matching: .any)["symptom"].firstMatch.waitForExistence(timeout: 5), "チケット側で開かない")
-        d.showTerminal()
-        d.type("echo started-$((1+1))")
+        d.assertOpenedOnTerminal()
+        d.app.typeText("echo started-$((1+1))\n")
         XCTAssertTrue(d.waitTerminal(contains: "started-2"))
         d.backToList()
+        XCTAssertTrue(waitKeyboard(shown: false), "一覧に戻ってもキーボードが残っている")
         XCTAssertEqual(d.status("INC-2041"), "対応中")
         let resume = d.app.buttons["resume-active"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
         resume.tap()
         XCTAssertTrue(d.app.navigationBars["INC-2041"].waitForExistence(timeout: 10))
-        d.showTerminal()
+        d.assertOpenedOnTerminal()
         XCTAssertTrue(d.waitTerminal(contains: "started-2"), "同じ環境のターミナルに戻っていない")
+        // タブでチケット側に移ると内容が出る（アクティビティは CopyUITests と ResolveUITests が見る）
+        d.showTicket()
+        XCTAssertTrue(d.app.descendants(matching: .any)["symptom"].firstMatch.waitForExistence(timeout: 5), "チケット側に内容が出ない")
+        // UC-2: ターミナルのタブに移るたびに、キーボードは出た状態で始まる
+        XCTAssertTrue(waitKeyboard(shown: false), "チケット側でキーボードが残っている")
+        d.showTerminal()
+        XCTAssertTrue(waitKeyboard(shown: true), "ターミナルのタブに移ってもキーボードが出ない")
         d.backToList()
 
         // 起動前の画面でも、地の文の絶対パスにコピーのボタンが付き、句点を含まない（見本の INC-2087 の内容）。

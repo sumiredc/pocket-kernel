@@ -59,6 +59,16 @@ final class AppDriver {
         key.tap()
     }
 
+    /// 対応画面がターミナル側で開き、何もタップせずにキーボードが出ていることを確かめる（PRD UC-2）
+    func assertOpenedOnTerminal(file: StaticString = #filePath, line: UInt = #line) {
+        let tab = app.segmentedControls["session-tabs"].buttons.element(boundBy: 1)
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(tab.isSelected, "ターミナルのタブが選ばれていない", file: file, line: line)
+        XCTAssertTrue(terminal.waitForExistence(timeout: 10), "ターミナルが無い", file: file, line: line)
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count > 0"), object: app.keyboards)
+        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: 5), .completed, "キーボードが出ていない", file: file, line: line)
+    }
+
     func showTicket() {
         app.segmentedControls["session-tabs"].buttons.element(boundBy: 0).tap()
     }

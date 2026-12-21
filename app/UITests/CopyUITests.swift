@@ -41,7 +41,9 @@ final class CopyUITests: XCTestCase {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: open)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "ヒントのシートが閉じない")
         XCTAssertTrue(hints.label.hasPrefix("ヒント 2/"), hints.label)
-        // アクティビティにも同じコマンドのボタンが出る（同じ部品なので、コピーと貼り付けはシートのボタンで確かめる）
+        // アクティビティにも同じコマンドのボタンが出る（同じ部品なので、コピーと貼り付けはシートのボタンで確かめる）。
+        // アクティビティはチケット側にあるので、タブで移る
+        d.showTicket()
         let activityButton = d.app.buttons["copy-activity-hint-2-1"]
         XCTAssertTrue(activityButton.waitForExistence(timeout: 10))
         XCTAssertEqual(d.copied(by: activityButton), cmd)
