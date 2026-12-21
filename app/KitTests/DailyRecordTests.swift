@@ -15,6 +15,15 @@ final class DailyRecordTests: XCTestCase {
         cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: 12))!
     }
 
+    // UC-9 代替フロー: 記録が無ければ連続・最長・合計は 0 で、どのマスも色が付かない
+    func testEmptyRecordIsZero() {
+        let r = DailyRecord(counts: [:], today: day(20), calendar: cal)
+        XCTAssertEqual(r.currentStreak, 0)
+        XCTAssertEqual(r.longestStreak, 0)
+        XCTAssertEqual(r.total, 0)
+        XCTAssertEqual(r.weeks.flatMap { $0 }.map(\.level).max(), 0)
+    }
+
     func testStreakIncludesToday() {
         let r = DailyRecord(counts: ["2026-12-18": 1, "2026-12-19": 2, "2026-12-20": 1], today: day(20), calendar: cal)
         XCTAssertEqual(r.currentStreak, 3)

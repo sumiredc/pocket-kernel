@@ -1,6 +1,6 @@
 import XCTest
 
-/// 結果まわりの UI テストの共通の準備と道具。テストは持たない。
+/// 報告・結果まわりの UI テストの共通の準備と道具。テストは持たない。
 @MainActor
 class ResultTestCase: XCTestCase {
     var d: AppDriver!
@@ -11,13 +11,15 @@ class ResultTestCase: XCTestCase {
         d.launch()
     }
 
-    /// List を下に送りながら探す
-    func scrollTo(_ e: XCUIElement) -> Bool {
+    /// List を下に送りながら探す。押す要素は押せるところまで送る（在っても画面の外や重なりでは押せない）。
+    /// 読むだけの要素は、在れば足りる（下のバーに重なる行は押せないと判定されるため）
+    func scrollTo(_ e: XCUIElement, toTap: Bool = true) -> Bool {
+        let found = { e.exists && (!toTap || e.isHittable) }
         for _ in 0..<6 {
-            if e.exists && e.isHittable { return true }
+            if found() { return true }
             d.app.swipeUp()
         }
-        return e.exists
+        return found()
     }
 
     /// tap は選択を切り替えるので、反映を待たずに押し直すと選択を外す。遅いマシンでは値の反映に数秒かかるので十分に待ち、

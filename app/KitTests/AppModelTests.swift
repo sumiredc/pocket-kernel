@@ -269,6 +269,17 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(readState(url)?.active)
     }
 
+    // UC-2: ターミナルの大きさの変化をコアへ伝える（キーボードの開閉・回転）
+    func testResizeIsPassedToCore() async {
+        let model = await makeModel()
+        await model.open(a)
+        model.resize(rows: 30, cols: 80)
+        for _ in 0..<100 where !core.calls.contains("resize 30x80") {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(core.calls.contains("resize 30x80"), "\(core.calls)")
+    }
+
     func testWriteOnlyWhenReady() async {
         let model = await makeModel()
         await model.open(a)
