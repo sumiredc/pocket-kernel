@@ -5,7 +5,6 @@ import XCTest
 final class ResetUITests: SessionTestCase {
     func testPoweroffThenResetRestoresInitialState() {
         d.start("INC-2041")
-        d.showTerminal()
         d.type("touch /root/pkmark; echo made-$((1+1))")
         XCTAssertTrue(d.waitTerminal(contains: "made-2"))
         // 停止: poweroff -f で止まったことを知らせる

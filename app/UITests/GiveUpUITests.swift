@@ -22,7 +22,6 @@ final class GiveUpUITests: ResultTestCase {
 
         // 確認でキャンセルすると何も変わらない。リセットはコアを呼ぶ前にターミナルを消すので、出力が残っていればリセットは起きていない。
         // ギブアップが起きていれば、続く giveUp() でボタンか確認が出ずに落ちる
-        d.showTerminal()
         d.type("echo pk-$((40+2))")
         XCTAssertTrue(d.waitTerminal(contains: "pk-42"))
         for id in ["reset", "giveup"] {

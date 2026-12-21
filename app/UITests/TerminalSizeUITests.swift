@@ -7,7 +7,6 @@ import XCTest
 final class TerminalSizeUITests: SessionTestCase {
     func testHideKeyboardAndRotationResizeTerminal() {
         d.start("INC-2041")
-        d.showTerminal()
         d.type(#"clear; while :; do printf '\rrows-%s-end cols-%s-end ' $(stty size); sleep 1; done"#)
         let measured = NSPredicate { obj, _ in
             let v = (obj as? XCUIElement)?.value as? String ?? ""

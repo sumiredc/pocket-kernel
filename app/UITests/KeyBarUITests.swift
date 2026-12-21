@@ -5,11 +5,11 @@ import XCTest
 final class KeyBarUITests: SessionTestCase {
     func testKeyBarAndKeyboard() {
         d.start("INC-2041")
-        d.showTerminal()
-        XCTAssertTrue(waitKeyboard(shown: true), "最初にキーボードが出ていない")
+        // UC-2: 対応画面はターミナル側で開き、キーボードが出ているので、タップせずに打てる
+        d.assertOpenedOnTerminal()
 
         // ↑ で前のコマンドが出る
-        d.type("echo up-$((5+5))")
+        d.app.typeText("echo up-$((5+5))\n")
         XCTAssertTrue(d.waitTerminal(contains: "up-10"))
         d.tapKey("key-↑")
         d.app.typeText("\n")

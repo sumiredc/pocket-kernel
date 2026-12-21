@@ -2,10 +2,11 @@ import PocketKernelKit
 import SwiftUI
 
 /// 対応画面（PRD UC-2・UC-4）。チケットとターミナルを切り替える。
+/// どの入り口（開始・戻る・中断の再開・壊れた後の始め直し）でも作り直されるので、いつもターミナル側で開く
 struct SessionScreen: View {
     @Bindable var model: AppModel
     let session: ActiveSession
-    @State private var tab: Tab = .ticket
+    @State private var tab: Tab = .terminal
     @State private var confirmReset = false
     @State private var confirmGiveUp = false
     @State private var showHints = false
