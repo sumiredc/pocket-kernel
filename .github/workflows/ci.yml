@@ -227,16 +227,13 @@ jobs:
 
   # 単体テストと UI テスト。1 台の runner でシミュレータを複数動かすと、メモリ（7GB）が足りずスワップして 1 件ずつより遅くなったので、
   # UI テストは組ごとに別の runner（シミュレータ 1 台）で流す。組は scripts/ui-test-shards.sh が持つ
-  ios-test:
-    name: iOS test (${{ matrix.shard }})
+  # UI テストと単体テストのためのビルドを 1 回だけ作り、出来上がりを UI テストの組（ios-test）に渡す。
+  # ジョブの名前「iOS test build」は scripts/ci-wait-job.sh で組が探すので、変えるときは ios-test も直す
+  ios-test-build:
+    name: iOS test build
     needs: [image]
     runs-on: macos-26
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    # UI テストが固まったときに止める。ふだんは 13〜21 分。失敗したテストのやり直しがあっても、診断の成果物を残せるよう余裕を取る
-    timeout-minutes: 40
+    timeout-minutes: 30
     env:
       # Xcode の版はランナーにある中から固定して選ぶ
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -250,19 +247,6 @@ jobs:
         run: |
           ls -d /Applications/Xcode*.app
           xcodebuild -version
-      # 端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ
-      - name: Pick and boot simulator
-        id: sim
-        run: |
-          # 選んだ Xcode の SDK と同じ版のランタイムから選ぶ。ほかの版（ベータなど）を選ぶと実行先が見つからない
-          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          runtime="com.apple.CoreSimulator.SimRuntime.iOS-$(echo "$sdk" | tr . -)"
-          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$runtime" '[.devices[$rt][]? | select(.name | startswith("iPhone"))][0].udid')
-          test -n "$udid" && [ "$udid" != null ] || { echo "::error::iOS $sdk の iPhone のシミュレータが無い"; exit 1; }
-          echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          # 初めての起動は数分かかる（実測で約 8 分）ので、ここで起動を始め、ビルドと重ねる。待つのはテストの前
-          xcrun simctl boot "$udid"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: core/go.mod
@@ -294,6 +278,81 @@ jobs:
       # PK_TICKETS_SRC を渡さないビルドには、見本のチケットがそのまま入る（docs/design.md 2.5）
       - name: Check bundled tickets
         run: diff -r tickets-sample build/DerivedData/Build/Products/Debug-iphonesimulator/PocketKernel.app/Tickets
+      # upload-artifact はファイルの権限を残さず、アプリとテストの実行ファイルが動かなくなるので、tar に固めて上げる。
+      # Core.framework はアプリに静的にリンク済みで、.o と .swiftmodule もテストの実行には要らない
+      - name: Pack test products
+        run: |
+          cd build/DerivedData/Build/Products
+          ls ./*.xctestrun
+          tar -czf "$GITHUB_WORKSPACE/build/test-products.tgz" --exclude 'Debug-iphonesimulator/Core.framework' --exclude '*.o' --exclude '*.swiftmodule' ./*.xctestrun Debug-iphonesimulator
+          ls -lh "$GITHUB_WORKSPACE/build/test-products.tgz"
+      # 名前に実行の回数を入れない。失敗した組だけやり直したとき、前の回の出来上がりを同じ名前で取るため。全部やり直したときは上書きする
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-test-products
+          path: build/test-products.tgz
+          retention-days: 1
+          overwrite: true
+  ios-test:
+    name: iOS test (${{ matrix.shard }})
+    # テスト用のビルド（ios-test-build）は needs で待たない。同時に始めてシミュレータを起動し（初めての起動は約 7 分）、
+    # ビルドと重ねてから、ビルドのジョブが成功するのを待って出来上がりを取る
+    needs: [image]
+    runs-on: macos-26
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    # UI テストが固まったときに止める。失敗したテストのやり直しがあっても、診断の成果物を残せるよう余裕を取る
+    timeout-minutes: 40
+    env:
+      # Xcode の版はランナーにある中から固定して選ぶ
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcodebuild -version
+      - name: Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcodebuild -version
+      # 端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ
+      - name: Pick and boot simulator
+        id: sim
+        run: |
+          # 選んだ Xcode の SDK と同じ版のランタイムから選ぶ。ほかの版（ベータなど）を選ぶと実行先が見つからない
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-$(echo "$sdk" | tr . -)"
+          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$runtime" '[.devices[$rt][]? | select(.name | startswith("iPhone"))][0].udid')
+          test -n "$udid" && [ "$udid" != null ] || { echo "::error::iOS $sdk の iPhone のシミュレータが無い"; exit 1; }
+          echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          # 初めての起動は数分かかる（実測で約 7〜8 分）ので、ここで起動を始め、テスト用のビルドのジョブと重ねる。待つのはテストの前
+          xcrun simctl boot "$udid"
+      - name: Wait for test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-wait-job.sh "iOS test build"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-test-products
+          path: ${{ github.workspace }}/build
+      # .xctestrun のファイル名は SDK の版を含むので、名前を決め打ちせず拾う。中のパスは __TESTROOT__ からの相対
+      - name: Unpack test products
+        id: products
+        run: |
+          mkdir -p build/Products
+          tar -xzf build/test-products.tgz -C build/Products
+          xctestrun=$(ls build/Products/*.xctestrun)
+          test "$(echo "$xctestrun" | wc -l)" -eq 1 || { echo "::error::.xctestrun が 1 つではない: $xctestrun"; exit 1; }
+          echo "xctestrun=$xctestrun" >> "$GITHUB_OUTPUT"
       - name: Wait for simulator
         run: |
           start=$(date +%s)
@@ -303,7 +362,7 @@ jobs:
       - name: Unit tests
         # 偽物の Core で動き 1 分ほどで終わる。どの組でもよいので、組 3 で流す
         if: matrix.shard == 3
-        run: xcodebuild test-without-building -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelKitTests
+        run: xcodebuild test-without-building -xctestrun "${{ steps.products.outputs.xctestrun }}" -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -only-testing:PocketKernelKitTests
       # UI テストは本物の Core と VM で動く。この組のクラスだけを流す。ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがあるので、
       # 失敗したテストは 1 回だけやり直す。UI テストは失敗するとテストのプロセスが起動し直すので、やり直しも新しいプロセスで動かす
       # （-test-repetition-relaunch-enabled が無いと、起動し直した時点でやり直しが消える）。この設定では 1 件でも失敗すると
@@ -332,7 +391,7 @@ jobs:
           # 空のまま流すと -only-testing が無くなり、全部のテストが流れて通ってしまう
           [ "${#only[@]}" -gt 0 ] || { echo "::error::組 ${{ matrix.shard }} のテストのクラスが無い（scripts/ui-test-shards.sh）"; exit 1; }
           set +e
-          xcodebuild test-without-building -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO "${only[@]}" -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES -resultBundlePath "$rb"
+          xcodebuild test-without-building -xctestrun "${{ steps.products.outputs.xctestrun }}" -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" "${only[@]}" -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES -resultBundlePath "$rb"
           status=$?
           # 記録は xcodebuild の間だけ要る。EXIT の trap は macOS の /bin/bash（3.2）で失敗を 0 にするので使わない
           # （scripts/check-no-exit-trap.sh）。後の行で止まっても、残った記録はランナーがジョブの終わりに止める
@@ -384,7 +443,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [workflow, go-modules, image, go, ios-build, ios-test, docs]
+    needs: [workflow, go-modules, image, go, ios-build, ios-test-build, ios-test, docs]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs succeeded
