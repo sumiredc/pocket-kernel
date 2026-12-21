@@ -35,6 +35,9 @@ jobs:
         run: '"$(go env GOPATH)/bin/actionlint" -color'
       - name: No EXIT traps
         run: scripts/check-no-exit-trap.sh
+      # UI テストは組に分けて別の runner で流すので、組に入っていないクラスがあると、どこでも流れずに通ってしまう
+      - name: UI test shards cover every class
+        run: scripts/ui-test-shards.sh check
       - name: External actions are pinned to a commit SHA
         run: |
           # ワークフロー（.yml / .yaml）と、リポジトリ内の action（action.yml / action.yaml）を調べる
@@ -153,13 +156,13 @@ jobs:
           PK_IMAGE: ${{ github.workspace }}/build/base.img
         run: go test ./...
 
-  # core を .xcframework にし、app/ を iOS シミュレータ向けと、Release だけ実機向けにもビルドする（docs/design.md 1 章）。実機での実行は CI ではできない
-  ios:
+  # core を .xcframework にし、app/ をビルドする（docs/design.md 1 章）。実機での実行は CI ではできない。
+  # iOS のビルドの検査（Measure と実機向けの Release）。テスト（ios-test）と互いに依存しないので、別の runner で同時に流す
+  ios-build:
     name: iOS build
     needs: [image]
     runs-on: macos-26
-    # UI テストが固まったときに、既定の 6 時間まで止まらないようにする
-    timeout-minutes: 60
+    timeout-minutes: 40
     env:
       # Xcode の版はランナーにある中から固定して選ぶ
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -188,7 +191,7 @@ jobs:
         with:
           name: base-img
           path: ${{ github.workspace }}/build
-      # Release のビルドは licenses.json が無いと止まり、UI テストはライセンスの画面で中身を確かめる
+      # Release と Measure のビルドは licenses.json が無いと止まる
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: licenses-json
@@ -198,16 +201,9 @@ jobs:
       # Swift Package の依存の版は app/Package.resolved が正。生成したプロジェクトへ写す
       - name: Generate Xcode project
         run: scripts/gen-xcodeproj.sh
-      # Debug は計測の画面のコードを、Release は製品の画面をビルドする。どちらかだけだと、もう一方の壊れに気づけない（Measure は下）
+      # Measure と実機向けの Release をビルドする。Debug は ios-test のテスト用のビルドが見る。
       # -onlyUsePackageVersionsFromResolvedFile: app/Package.resolved の版だけを使う。
       # -skipPackagePluginValidation: SwiftTerm のビルド時のプラグイン（git で版を読む）を、信頼の操作なしで動かす
-      - name: Build app (Debug)
-        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
-      # PK_TICKETS_SRC を渡さないビルドには、見本のチケットがそのまま入る（docs/design.md 2.5）
-      - name: Check bundled tickets
-        run: diff -r tickets-sample build/DerivedData/Build/Products/Debug-iphonesimulator/PocketKernel.app/Tickets
-      - name: Build app (Release)
-        run: xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -configuration Release -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
       # Measure は TestFlight で実機の数字を取るための構成（docs/measurements.md）。構成やコンパイル条件の書き間違いで、
       # 計測の画面の無いビルドを上げないよう、計測の画面が入っていることを確かめる
       - name: Build app (Measure)
@@ -216,8 +212,46 @@ jobs:
           bin=build/DerivedData/Build/Products/Measure-iphonesimulator/PocketKernel.app/PocketKernel
           test -f "$bin" || { echo "::error::$bin が無い"; exit 1; }
           strings "$bin" | grep -q 'MeasureView' || { echo "::error::Measure の実行ファイルに計測の画面のコードが無い"; exit 1; }
+      # 実機（iphoneos）向けの Release。iPhone の SDK とシミュレータの SDK では使えるシステムの関数が違い、
+      # シミュレータ向けが通っても実機向けのリンクだけが失敗することがある。
+      # 署名はしない（コンパイルとリンクを見る）。利用者に届く実行ファイルなので、計測のコードが無いことも確かめる
+      - name: Build app (Release, device)
+        run: |
+          xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS' -configuration Release -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
+          bin=build/DerivedData/Build/Products/Release-iphoneos/PocketKernel.app/PocketKernel
+          test -f "$bin" || { echo "::error::$bin が無い"; exit 1; }
+          if strings "$bin" | grep -E 'MeasureView|Measurement|TerminalBuffer'; then
+            echo "::error::実機向けの Release の実行ファイルに計測の画面のコードがある"
+            exit 1
+          fi
+
+  # 単体テストと UI テスト。1 台の runner でシミュレータを複数動かすと、メモリ（7GB）が足りずスワップして 1 件ずつより遅くなったので、
+  # UI テストは組ごとに別の runner（シミュレータ 1 台）で流す。組は scripts/ui-test-shards.sh が持つ
+  ios-test:
+    name: iOS test (${{ matrix.shard }})
+    needs: [image]
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    # UI テストが固まったときに止める。ふだんは 13〜21 分。失敗したテストのやり直しがあっても、診断の成果物を残せるよう余裕を取る
+    timeout-minutes: 40
+    env:
+      # Xcode の版はランナーにある中から固定して選ぶ
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      XCODEGEN_VERSION: 2.44.1
+      XCODEGEN_SHA256: a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcodebuild -version
       # 端末名はランナーの Xcode の版で変わるので、ある iPhone から選ぶ
-      - name: Pick simulator
+      - name: Pick and boot simulator
         id: sim
         run: |
           # 選んだ Xcode の SDK と同じ版のランタイムから選ぶ。ほかの版（ベータなど）を選ぶと実行先が見つからない
@@ -227,17 +261,57 @@ jobs:
           test -n "$udid" && [ "$udid" != null ] || { echo "::error::iOS $sdk の iPhone のシミュレータが無い"; exit 1; }
           echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          # 初めての起動は数分かかる（実測で約 8 分）ので、ここで起動を始め、ビルドと重ねる。待つのはテストの前
+          xcrun simctl boot "$udid"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      # xcodegen は brew の最新ではなく、版を固定したリリースをチェックサムで確かめて入れる
+      - name: Install xcodegen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: base-img
+          path: ${{ github.workspace }}/build
+      # UI テストはライセンスの画面で licenses.json の中身を確かめる
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: licenses-json
+          path: ${{ github.workspace }}/build
+      - name: Build Core.xcframework
+        run: scripts/build-xcframework.sh
+      # Swift Package の依存の版は app/Package.resolved が正。生成したプロジェクトへ写す
+      - name: Generate Xcode project
+        run: scripts/gen-xcodeproj.sh
+      # テスト用のビルド（スキームの test は Debug）。Debug は計測の画面のコードを含むので、そのビルドもここで見る
+      - name: Build for testing
+        run: xcodebuild build-for-testing -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
+      # PK_TICKETS_SRC を渡さないビルドには、見本のチケットがそのまま入る（docs/design.md 2.5）
+      - name: Check bundled tickets
+        run: diff -r tickets-sample build/DerivedData/Build/Products/Debug-iphonesimulator/PocketKernel.app/Tickets
+      - name: Wait for simulator
+        run: |
+          start=$(date +%s)
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
+          echo "起動を待った時間: $(( $(date +%s) - start )) 秒"
       # ユニットテストは偽物の Core を使い結果が決まっているので、やり直さない（やり直すと本当の壊れを隠す）
       - name: Unit tests
-        run: xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelKitTests
-      # UI テストは本物の Core と VM で動く。ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがあるので、
+        # 偽物の Core で動き 1 分ほどで終わる。どの組でもよいので、組 3 で流す
+        if: matrix.shard == 3
+        run: xcodebuild test-without-building -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelKitTests
+      # UI テストは本物の Core と VM で動く。この組のクラスだけを流す。ランナーは CPU が少なく、VM の起動中に画面の問い合わせが時間切れになることがあるので、
       # 失敗したテストは 1 回だけやり直す。UI テストは失敗するとテストのプロセスが起動し直すので、やり直しも新しいプロセスで動かす
       # （-test-repetition-relaunch-enabled が無いと、起動し直した時点でやり直しが消える）。この設定では 1 件でも失敗すると
-      # UI テストを全部もう一度動かすので、そのときだけ時間が約 2 倍になる。
+      # この組の UI テストを全部もう一度動かすので、そのときだけ時間が約 2 倍になる。
       # やり直したテストは warning に名前を出し、結果のバンドルを成果物に残す。不安定なテストを隠さないため。
       # VM の起動中にアプリが応答しなくなる失敗の原因を見分けるため、テストの間はマシンとアプリの様子を数秒おきに
       # samples.log に記録し、失敗かやり直しがあったときはシミュレータと Mac のログ、クラッシュとハングの報告も集めて、
-      # 成果物 ui-tests-diagnostics に残す。記録とログの収集が失敗しても、この手順の結果は xcodebuild の終了コードのままにする。
+      # 成果物 ui-tests-diagnostics-<組> に残す。記録とログの収集が失敗しても、この手順の結果は xcodebuild の終了コードのままにする。
       # samples.log の読み方。各記録は「=== <エポック秒>」で始まり、xcresult の操作の時刻と照らし合わせられる
       # - app threads: アプリのスレッドごとの CPU。最初の行がメインスレッド。Go のコアも同じプロセスにあるので、
       #   メインスレッドが高ければメインスレッドの詰まり、メインスレッド以外（主に Go）が高ければ VM、全部ほぼ 0 なら
@@ -252,8 +326,13 @@ jobs:
           start=$(date +%s)
           scripts/ci-ui-diagnostics.sh record "$diag" &
           recorder=$!
+          # この組の -only-testing を配列にする（1 行に 1 つ出る）
+          only=()
+          while read -r arg; do only+=("$arg"); done < <(scripts/ui-test-shards.sh args "${{ matrix.shard }}")
+          # 空のまま流すと -only-testing が無くなり、全部のテストが流れて通ってしまう
+          [ "${#only[@]}" -gt 0 ] || { echo "::error::組 ${{ matrix.shard }} のテストのクラスが無い（scripts/ui-test-shards.sh）"; exit 1; }
           set +e
-          xcodebuild test -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -only-testing:PocketKernelUITests -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES -resultBundlePath "$rb"
+          xcodebuild test-without-building -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO "${only[@]}" -retry-tests-on-failure -test-iterations 2 -test-repetition-relaunch-enabled YES -resultBundlePath "$rb"
           status=$?
           # 記録は xcodebuild の間だけ要る。EXIT の trap は macOS の /bin/bash（3.2）で失敗を 0 にするので使わない
           # （scripts/check-no-exit-trap.sh）。後の行で止まっても、残った記録はランナーがジョブの終わりに止める
@@ -278,37 +357,15 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && (steps.ui.outcome == 'failure' || steps.ui.outcome == 'cancelled' || steps.ui.outputs.retried == 'true')
         with:
-          name: ui-tests-xcresult
+          name: ui-tests-xcresult-${{ matrix.shard }}
           path: build/ui-tests.xcresult
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && (steps.ui.outcome == 'failure' || steps.ui.outcome == 'cancelled' || steps.ui.outputs.retried == 'true')
         with:
-          name: ui-tests-diagnostics
+          name: ui-tests-diagnostics-${{ matrix.shard }}
           path: build/ui-tests-diagnostics
           retention-days: 7
-      # 計測の画面は Debug と Measure の構成にだけ入れる。Swift の型の名前はリフレクションのメタデータに残るので、Release の実行ファイルにあれば入っている
-      - name: Release has no measurement code
-        run: |
-          bin=build/DerivedData/Build/Products/Release-iphonesimulator/PocketKernel.app/PocketKernel
-          test -f "$bin" || { echo "::error::$bin が無い"; exit 1; }
-          if strings "$bin" | grep -E 'MeasureView|Measurement|TerminalBuffer'; then
-            echo "::error::Release の実行ファイルに計測の画面のコードがある"
-            exit 1
-          fi
-      # 実機（iphoneos）向けの Release。iPhone の SDK とシミュレータの SDK では使えるシステムの関数が違い、
-      # シミュレータ向けが通っても実機向けのリンクだけが失敗することがある。テストの結果を取れるよう、ジョブの最後に置く。
-      # 署名はしない（コンパイルとリンクを見る）。利用者に届く実行ファイルなので、計測のコードが無いことも確かめる
-      - name: Build app (Release, device)
-        run: |
-          xcodebuild -project app/PocketKernel.xcodeproj -scheme PocketKernel -destination 'generic/platform=iOS' -configuration Release -derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build
-          bin=build/DerivedData/Build/Products/Release-iphoneos/PocketKernel.app/PocketKernel
-          test -f "$bin" || { echo "::error::$bin が無い"; exit 1; }
-          if strings "$bin" | grep -E 'MeasureView|Measurement|TerminalBuffer'; then
-            echo "::error::実機向けの Release の実行ファイルに計測の画面のコードがある"
-            exit 1
-          fi
-
   docs:
     name: Docs links
     runs-on: ubuntu-latest
@@ -327,7 +384,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [workflow, go-modules, image, go, ios, docs]
+    needs: [workflow, go-modules, image, go, ios-build, ios-test, docs]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs succeeded

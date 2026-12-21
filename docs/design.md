@@ -418,7 +418,7 @@ scripts/build-image.sh
 - **イメージは、書いたときと同じ版の go-linux でしか読めない。** 違う版で作ったものは `oci.Read` がエラーを返すので、コアは `NewCore` でそのエラーをそのまま返す。CI でも、ビルドした `base.img` を `oci.Read` で読めることを確かめる
 - `base.img` は 93MB あり、リポジトリには入れない。出力先の既定は `build/base.img`（`.gitignore` 済み）
 - `scripts/build-image.sh` は、イメージに入ったパッケージの記録 `/lib/apk/db/installed` も `build/apk-installed` に書き出す。`base.img` から中のファイルを読む API は go-linux に無いので、同じタグの Docker イメージから取り出す
-- CI では、イメージのジョブが `base.img` と `apk-installed` を作り（キャッシュも 2 つ一緒）、`base.img` を成果物（artifact）として Go のジョブと iOS のジョブに渡す。作るのに使うファイル（`image/Dockerfile`・`scripts/build-image.sh`・`core/cmd/imagebuild/`・`core/go.mod`・`core/go.sum`）の中身をキーにキャッシュし、変わらなければビルドを飛ばす。go-linux の版は `go.mod` と `go.sum` に含まれる
+- CI では、イメージのジョブが `base.img` と `apk-installed` を作り（キャッシュも 2 つ一緒）、`base.img` を成果物（artifact）として Go のジョブと iOS のジョブ（ビルドの検査のジョブと、テストを 3 組に分けて別の runner で流すジョブ。単体テストはそのうち 1 組で流す。すべて同時に流す）に渡す。作るのに使うファイル（`image/Dockerfile`・`scripts/build-image.sh`・`core/cmd/imagebuild/`・`core/go.mod`・`core/go.sum`）の中身をキーにキャッシュし、変わらなければビルドを飛ばす。go-linux の版は `go.mod` と `go.sum` に含まれる
 - ベースの `alpine:3.22` のタグが指す中身が変わっても、キャッシュのキーは変わらない。キャッシュが残る間は、前に作ったイメージを使い続ける
 - **製品のビルドの `base.img` は、リリース（10 章）に添付したものを使い、手元で作り直さない。** Dockerfile の `apk add` はビルドした時点の最新の版を入れるので、作り直すと、リリースに添付したソースと中身が合わないことがある。リリースのワークフローは、キャッシュを使わずに `base.img`・`apk-installed`・`licenses.json` を作り、ソースと一緒に添付する
 - 収録するパッケージは PRD 9 章が正。Dockerfile はそれに合わせる
@@ -486,7 +486,7 @@ flowchart LR
 - **`app`・`go-linux`・`alpine` のソースは、上流へのリンクで済ませず、このリポジトリのリリースに添付する。** 上流の配布物は後で消えることがあり、配布した版のソースを渡せなくなるため。GPL・LGPL・MPL のものに限らずまとめて添付し、式ごとの判定をしない。これで足りるかは、公開前の専門家への確認（PRD Q-17）に含める
 - Swift のランタイムは iOS に入っていてアプリに同梱しないので、一覧に入れない
 - チケットのデータは一覧に入れない。アプリのコードとは別のライセンスにする方針のため（2.5）
-- CI では、イメージのジョブが毎回 `licenses.json` を作り、Alpine の件数を `apk-installed` の `P:` の行数と突き合わせ、成果物にする。iOS のジョブはそれを受け取ってからビルドとテストをする
+- CI では、イメージのジョブが毎回 `licenses.json` を作り、Alpine の件数を `apk-installed` の `P:` の行数と突き合わせ、成果物にする。iOS のジョブはどれもそれを受け取ってからビルドとテストをする
 - **アプリへの同梱:** `project.yml` の `postCompileScripts` で `build/licenses.json` を同梱リソースにコピーする。無いとき、Release と Measure の構成ではビルドを止め（一覧の無いアプリを配らない）、Debug では通して、画面に作り方を出す
 - **ライセンスの画面:** チケットの一覧の最後の行から開く。対応の最中には使わない導線なので、ツールバーには置かない。分類ごとの一覧 → 1 件でライセンス文とソースの入手先
 - **リリースの URL:** `https://github.com/sumiredc/pocket-kernel/releases/tag/v<CFBundleShortVersionString>-<CFBundleVersion>` を、アプリが自分の版から組み立てる。TestFlight では同じ版のままビルド番号だけを上げて配れるので、版だけのタグでは別のバイナリが同じタグを指してしまうため。版は `project.yml` のプロジェクト全体の `MARKETING_VERSION` と `CURRENT_PROJECT_VERSION`
