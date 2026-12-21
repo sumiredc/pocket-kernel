@@ -201,7 +201,7 @@ jobs:
       # Swift Package の依存の版は app/Package.resolved が正。生成したプロジェクトへ写す
       - name: Generate Xcode project
         run: scripts/gen-xcodeproj.sh
-      # Measure と実機向けの Release をビルドする。Debug は ios-test のテスト用のビルドが見る。
+      # Measure と実機向けの Release をビルドする。Debug は ios-test-build のテスト用のビルドが見る。
       # -onlyUsePackageVersionsFromResolvedFile: app/Package.resolved の版だけを使う。
       # -skipPackagePluginValidation: SwiftTerm のビルド時のプラグイン（git で版を読む）を、信頼の操作なしで動かす
       # Measure は TestFlight で実機の数字を取るための構成（docs/measurements.md）。構成やコンパイル条件の書き間違いで、
@@ -225,8 +225,6 @@ jobs:
             exit 1
           fi
 
-  # 単体テストと UI テスト。1 台の runner でシミュレータを複数動かすと、メモリ（7GB）が足りずスワップして 1 件ずつより遅くなったので、
-  # UI テストは組ごとに別の runner（シミュレータ 1 台）で流す。組は scripts/ui-test-shards.sh が持つ
   # UI テストと単体テストのためのビルドを 1 回だけ作り、出来上がりを UI テストの組（ios-test）に渡す。
   # ジョブの名前「iOS test build」は scripts/ci-wait-job.sh で組が探すので、変えるときは ios-test も直す
   ios-test-build:
@@ -286,6 +284,7 @@ jobs:
           ls ./*.xctestrun
           tar -czf "$GITHUB_WORKSPACE/build/test-products.tgz" --exclude 'Debug-iphonesimulator/Core.framework' --exclude '*.o' --exclude '*.swiftmodule' ./*.xctestrun Debug-iphonesimulator
           ls -lh "$GITHUB_WORKSPACE/build/test-products.tgz"
+      # 残すのは 1 日。1 日を過ぎてから組だけやり直すと、出来上がりを取れずに失敗するので、全部やり直す。
       # 名前に実行の回数を入れない。失敗した組だけやり直したとき、前の回の出来上がりを同じ名前で取るため。全部やり直したときは上書きする
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -293,6 +292,8 @@ jobs:
           path: build/test-products.tgz
           retention-days: 1
           overwrite: true
+  # 単体テストと UI テスト。1 台の runner でシミュレータを複数動かすと、メモリ（7GB）が足りずスワップして 1 件ずつより遅くなったので、
+  # UI テストは組ごとに別の runner（シミュレータ 1 台）で流す。組は scripts/ui-test-shards.sh が持つ
   ios-test:
     name: iOS test (${{ matrix.shard }})
     # テスト用のビルド（ios-test-build）は needs で待たない。同時に始めてシミュレータを起動し（初めての起動は約 7 分）、
@@ -315,10 +316,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Xcode
-        run: |
-          ls -d /Applications/Xcode*.app
-          xcodebuild -version
       - name: Xcode
         run: |
           ls -d /Applications/Xcode*.app

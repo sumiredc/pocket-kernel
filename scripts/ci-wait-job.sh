@@ -9,6 +9,7 @@
 # 全部やり直したときは今回のジョブが見えるので、前の回の出来上がりを今回のビルドの前に取らない。
 # 待つのは、ジョブが始まらないまま START_LIMIT 秒、または合わせて TOTAL_LIMIT 秒まで。組のジョブは runner を
 # 持ったまま待つので、実行が重なってビルドのジョブが始まれないと、待ち続けて止まりうるため。
+# TOTAL_LIMIT は、待つ相手のふだんの時間（テスト用のビルドは 5〜10 分）に余裕を足した値で、相手の timeout-minutes より短い。
 # 要るもの: GH_TOKEN（actions: read）、GITHUB_REPOSITORY、GITHUB_RUN_ID
 set -euo pipefail
 
@@ -39,7 +40,11 @@ while :; do
     in_progress) started=1 ;;
   esac
   if [ -z "${started:-}" ] && [ "$elapsed" -ge "$START_LIMIT" ]; then
-    echo "::error::「${name}」が ${START_LIMIT} 秒たっても始まらない（runner が空かない。ほかの実行が終わってからやり直す）"
+    if [ "$status" = null ]; then
+      echo "::error::名前が「${name}」のジョブが見つからない（ジョブの名前を変えたら、呼び出し側も直す）"
+    else
+      echo "::error::「${name}」が ${START_LIMIT} 秒たっても始まらない（runner が空かない。ほかの実行が終わってからやり直す）"
+    fi
     exit 1
   fi
   if [ "$elapsed" -ge "$TOTAL_LIMIT" ]; then
