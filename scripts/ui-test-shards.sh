@@ -11,8 +11,8 @@ set -eu
 shard() {
   case "$1" in
   1) echo SessionUITests ResultResetUITests LicenseUITests DailyRecordUITests ;;
-  2) echo SessionResetUITests ResultUITests ;;
-  3) echo TerminalUITests CopyUITests ;;
+  2) echo ResultUITests ;;
+  3) echo TerminalUITests CopyUITests SessionResetUITests ;;
   *) return 1 ;;
   esac
 }
