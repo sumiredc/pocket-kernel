@@ -6,6 +6,7 @@ import XCTest
 @MainActor
 final class InterruptUITests: SessionTestCase {
     func testTerminateMakesInterruptedAndRestarts() {
+        XCTFail("わざと落とす（PR #90 の確認用）")
         d.start("INC-2041")
         d.app.terminate()
         d.launch()
