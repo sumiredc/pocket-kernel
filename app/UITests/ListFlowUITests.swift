@@ -22,6 +22,7 @@ final class ListFlowUITests: SessionTestCase {
         d.app.typeText("echo started-$((1+1))\n")
         XCTAssertTrue(d.waitTerminal(contains: "started-2"))
         d.backToList()
+        XCTAssertTrue(waitKeyboard(shown: false), "一覧に戻ってもキーボードが残っている")
         XCTAssertEqual(d.status("INC-2041"), "対応中")
         let resume = d.app.buttons["resume-active"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
@@ -32,6 +33,10 @@ final class ListFlowUITests: SessionTestCase {
         // タブでチケット側に移ると内容が出る（アクティビティは CopyUITests と ResolveUITests が見る）
         d.showTicket()
         XCTAssertTrue(d.app.descendants(matching: .any)["symptom"].firstMatch.waitForExistence(timeout: 5), "チケット側に内容が出ない")
+        // UC-2: ターミナルのタブに移るたびに、キーボードは出た状態で始まる
+        XCTAssertTrue(waitKeyboard(shown: false), "チケット側でキーボードが残っている")
+        d.showTerminal()
+        XCTAssertTrue(waitKeyboard(shown: true), "ターミナルのタブに移ってもキーボードが出ない")
         d.backToList()
 
         // 起動前の画面でも、地の文の絶対パスにコピーのボタンが付き、句点を含まない（見本の INC-2087 の内容）。

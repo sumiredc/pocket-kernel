@@ -42,7 +42,9 @@ struct RootView: View {
                                 // 別のチケットが対応中でも、開いたチケットの起動前の画面を出す
                                 PreviewScreen(model: model, preview: preview)
                             } else if let session = model.session {
+                                // 対応ごとに別の画面として作り、最初のタブ（ターミナル）から始める
                                 SessionScreen(model: model, session: session)
+                                    .id(session.id)
                             }
                         }
                 }
