@@ -18,3 +18,5 @@ final class ResetUITests: SessionTestCase {
         XCTAssertTrue(d.waitTerminal(contains: "rc-1"), "リセット前に作ったファイルが残っている")
     }
 }
+
+let brokenOnPurpose: Int = "x"
