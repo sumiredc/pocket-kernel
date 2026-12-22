@@ -7,6 +7,7 @@ struct PreviewScreen: View {
     let model: AppModel
     let preview: TicketPreview
     @State private var confirmDiscard = false
+    @State private var confirmLowStorage = false
 
     var body: some View {
         TicketDetail(
@@ -36,13 +37,19 @@ struct PreviewScreen: View {
         // alert にする。iOS 26 の confirmationDialog はキャンセルのボタンを出さず、外を押して閉じる形になるため
         .alert("\(model.session?.ticket.id ?? "") を破棄しますか？", isPresented: $confirmDiscard) {
             Button("キャンセル", role: .cancel) {}
-            Button("破棄して開始", role: .destructive) { Task { await model.discardAndStartPreview() } }
+            Button("破棄して開始", role: .destructive) { Task { await model.discardAndStartPreview(allowLowStorage: true) } }
         } message: {
             Text("対応中の環境は失われます")
         }
+        .lowStorageAlert(isPresented: $confirmLowStorage) { Task { await start(allowLowStorage: true) } }
     }
 
-    private func start() async {
-        if await model.startPreview() == .confirmDiscard { confirmDiscard = true }
+    /// 空きの確認を先に出す。続けると選んだ後は、破棄の確認でも空きを聞き直さない
+    private func start(allowLowStorage: Bool = false) async {
+        switch await model.startPreview(allowLowStorage: allowLowStorage) {
+        case .confirmLowStorage: confirmLowStorage = true
+        case .confirmDiscard: confirmDiscard = true
+        default: break
+        }
     }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 /// チケットの一覧（PRD UC-1）。
 struct TicketListView: View {
     @Bindable var model: AppModel
+    @State private var confirmLowStorage = false
 
     var body: some View {
         List {
@@ -50,6 +51,7 @@ struct TicketListView: View {
                 .accessibilityIdentifier("licenses")
             }
         }
+        .lowStorageAlert(isPresented: $confirmLowStorage) { Task { await model.restartInterrupted(allowLowStorage: true) } }
         .listStyle(.insetGrouped)
         .navigationTitle("チケット")
         .toolbar {
@@ -158,7 +160,9 @@ struct TicketListView: View {
             NamedIcon(symbol: TicketStatus.interrupted.symbol, name: TicketStatus.interrupted.name, tint: .orange)
             Text("\(ticket.id) 中断").monospaced()
             Spacer()
-            Button { Task { await model.restartInterrupted() } } label: {
+            Button {
+                Task { if await model.restartInterrupted() == .confirmLowStorage { confirmLowStorage = true } }
+            } label: {
                 Label("再開", systemImage: "arrow.counterclockwise")
             }
             .buttonStyle(.bordered)

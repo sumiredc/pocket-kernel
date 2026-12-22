@@ -14,7 +14,7 @@ struct RootView: View {
             view.onInput = { [weak box] data in box?.model?.write(data) }
             view.onResize = { [weak box] rows, cols in box?.model?.resize(rows: rows, cols: cols) }
             return view
-        })
+        }, availableStorage: { LaunchOptions.availableStorage() })
         box.model = model
         return model
     }
