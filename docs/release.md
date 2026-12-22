@@ -119,7 +119,7 @@ PK_TEAM_ID=<チーム ID> PK_ASC_KEY_PATH=<.p8 のパス> PK_ASC_KEY_ID=<キー 
 PK_TEAM_ID=<チーム ID> scripts/upload-testflight.sh --print-export-options
 ```
 
-API キーの権限（App Manager か Admin か）は、まだ確かめていない。非公開リポジトリの CI で初めて上げたときに確かめて、ここに書く。
+API キーの権限は Admin が要る。署名を Xcode の自動の管理に任せていて、配布用の証明書を作るのに Admin が要るため（App Manager では、CI で「Cloud signing permission error」になった）。
 
 ### Organizer で上げる
 
