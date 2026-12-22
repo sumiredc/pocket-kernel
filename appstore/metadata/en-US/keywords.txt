@@ -1,0 +1,1 @@
+Linux,SRE,DevOps,incident,troubleshooting,server,terminal,shell,sysadmin,offline,training

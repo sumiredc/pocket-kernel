@@ -1,0 +1,16 @@
+Pocket Kernel runs a real Linux kernel inside your iPhone so you can practice troubleshooting, from investigation to recovery. The app's interface is in Japanese.
+
+■ Work on tickets
+Incident requests arrive as tickets. Tap Start and a broken Linux environment boots for that ticket. Use the terminal to examine logs, processes, networking and storage, fix the problem, then choose the root cause and report it.
+
+■ At your own pace
+• Hints when you get stuck
+• Reset the environment to the moment you started
+• Give up to see the answer and an explanation
+• A record of the days you solved tickets, with your streak
+
+■ Runs only on your iPhone
+The Linux environment runs on the device, and the app never connects to the network. No account, no data collection. Your progress is stored on the device and never sent anywhere.
+
+■ Open source
+The app's source code is published under GPL-2.0. Licenses and source locations for the bundled Linux kernel, BusyBox and other components are listed under "ライセンス" (Licenses) in the app.
