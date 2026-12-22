@@ -100,7 +100,7 @@ SwiftTerm は静的にリンクされ、Swift の API は `nm -u` に名前で�
 
 ## 5. アップロードする
 
-製品のアーカイブは、API キーを使って `scripts/upload-testflight.sh` で上げる（非公開リポジトリの CI はこちらを使う）か、Organizer で手で上げる。計測用のアーカイブは Organizer で上げる。どちらも TestFlight の内部テストだけに上げ、ビルド番号は書き換えない（書き換えるとリリースのタグと合わなくなる）。
+製品のアーカイブは、API キーを使って `scripts/upload-testflight.sh` で上げる（非公開リポジトリの CI はこちらを使う）か、Organizer で手で上げる。計測用のアーカイブは Organizer で上げる。製品のアーカイブは内部テスト専用にしない（専用で上げたビルドは App Store の審査に出せない。Apple Developer Forums の複数の報告による。Apple の文書では確かめていない。内部テストのグループには専用でなくても配られる）。計測用のアーカイブは審査に出さないので、内部テスト専用で上げる。どちらもビルド番号は書き換えない（書き換えるとリリースのタグと合わなくなる）。
 
 ### API キーで上げる
 
@@ -123,4 +123,4 @@ API キーの権限（App Manager か Admin か）は、まだ確かめていな
 
 ### Organizer で上げる
 
-できたアーカイブを `open` で開いて、Xcode の Organizer（Window → Organizer）に取り込む。Organizer は Xcode の既定の置き場所のアーカイブしか並べないため。取り込んだアーカイブを選び、Distribute App から App Store Connect に上げる。「TestFlight Internal Only」を選び、「Manage Version and Build Number」は外す。
+できたアーカイブを `open` で開いて、Xcode の Organizer（Window → Organizer）に取り込む。Organizer は Xcode の既定の置き場所のアーカイブしか並べないため。取り込んだアーカイブを選び、Distribute App から App Store Connect に上げる。製品のアーカイブは「App Store Connect」、計測用のアーカイブは「TestFlight Internal Only」を選ぶ。どちらも「Manage Version and Build Number」は外す。
