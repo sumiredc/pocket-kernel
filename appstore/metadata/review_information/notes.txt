@@ -1,0 +1,9 @@
+Pocket Kernel is an educational app for practicing Linux troubleshooting. It boots a real Linux kernel inside the app with goccy/go-linux, an open-source Go library, running in interpreter mode.
+
+How it relates to guideline 2.5.2:
+1. The Linux image and all tickets (practice problems) are bundled in the app binary. The app never downloads code or content after installation.
+2. The guest Linux has no network access, so nothing can be downloaded from inside the guest either.
+3. The only code that runs in the guest is what the user types in the terminal. Everything the user types is visible and editable, in line with the educational exception in 2.5.2.
+4. The app does not use JIT and uses only public APIs. The Extended Virtual Addressing entitlement is used to reserve address space for the guest's memory.
+
+How to try it: tap any ticket, tap 対応を開始 (Start), and type commands in the terminal. No account or network is needed.
