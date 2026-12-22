@@ -109,6 +109,10 @@ final class ListFlowUITests: SessionTestCase {
         let licenses = app.buttons["licenses"]
         for _ in 0..<5 where !licenses.isHittable { app.swipeUp() }
         XCTAssertTrue(licenses.isHittable, "一覧の最後にライセンスの行が出ない")
+        // 審査ガイドライン 5.1.1(i): アプリの中からポリシーを開ける。開くと Safari に移るので、押さずに行と行き先を確かめる
+        for id in ["privacy-policy", "support"] {
+            XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.exists, "一覧の最後に \(id) の行が無い")
+        }
         licenses.tap()
         XCTAssertTrue(app.navigationBars["ライセンス"].waitForExistence(timeout: 10))
         let row = app.buttons["license-app/pocket-kernel"]

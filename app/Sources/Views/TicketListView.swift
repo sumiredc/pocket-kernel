@@ -49,6 +49,20 @@ struct TicketListView: View {
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityIdentifier("licenses")
+                // App Store の審査ガイドライン 5.1.1(i) は、アプリの中にもポリシーへのリンクを求める。
+                // ページは site/ にあり、GitHub Pages で出す（docs/app-store.md）
+                Link(destination: SupportPages.privacy) {
+                    Label("プライバシーポリシー", systemImage: "hand.raised")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("privacy-policy")
+                Link(destination: SupportPages.support) {
+                    Label("サポート", systemImage: "questionmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("support")
             }
         }
         .lowStorageAlert(isPresented: $confirmLowStorage) { Task { await model.restartInterrupted(allowLowStorage: true) } }
