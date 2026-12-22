@@ -8,6 +8,7 @@ struct SessionScreen: View {
     let session: ActiveSession
     @State private var tab: Tab = .terminal
     @State private var confirmReset = false
+    @State private var confirmLowStorage = false
     @State private var confirmGiveUp = false
     @State private var showHints = false
     @State private var showReport = false
@@ -81,10 +82,17 @@ struct SessionScreen: View {
             Text("環境を対応開始の直後に戻します。開いたヒント、報告した回数、コマンドの履歴とアクティビティは消えます")
         }
         .alert("リセットできませんでした", isPresented: brokenShown) {
-            Button("始め直す") { Task { await model.restartAfterBroken() } }
+            // 空きの確認はここで決める。async の結果を待つと、壊れた状態のままなので、この alert が出直して重なる
+            Button("始め直す") {
+                if model.storageIsLow { confirmLowStorage = true } else { Task { await model.restartAfterBroken() } }
+            }
             Button("一覧に戻る", role: .cancel) { Task { await model.leaveAfterBroken() } }
         } message: {
             Text("今の環境は残っていません")
+        }
+        // やめたら一覧に戻る。壊れた環境のまま残すと、何も操作できない
+        .lowStorageAlert(isPresented: $confirmLowStorage, onCancel: { Task { await model.leaveAfterBroken() } }) {
+            Task { await model.restartAfterBroken(allowLowStorage: true) }
         }
         .overlay(alignment: .top) {
             if model.notice == .resetDone {
@@ -130,7 +138,7 @@ struct SessionScreen: View {
     }
 
     private var brokenShown: Binding<Bool> {
-        Binding(get: { session.phase == .broken && model.session === session }, set: { _ in })
+        Binding(get: { session.phase == .broken && model.session === session && !confirmLowStorage }, set: { _ in })
     }
 
     private var terminal: some View {

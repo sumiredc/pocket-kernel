@@ -65,7 +65,40 @@ final class ListFlowUITests: SessionTestCase {
         XCTAssertEqual(d.status("INC-2041"), "新規")
         XCTAssertEqual(d.status("INC-2087"), "対応中")
 
+        checkLowStorage()
         checkLicense()
+    }
+
+    /// 端末の空きが少ないと、環境を起動する前に確認を出し、「やめる」なら何も起動しない（PocketKernelKit の StorageCheck）。
+    /// VM を起動しないので、このテストの時間はほとんど増えない
+    private func checkLowStorage() {
+        d.app.terminate()
+        d.launch(extra: ["-pk-free-bytes", "0"])
+        XCTAssertEqual(d.status("INC-2087"), "中断", "終了した対応は中断になる")
+        let alert = d.app.alerts["端末の空きが少なくなっています"]
+
+        // 起動前の画面の「対応を開始」
+        d.openPreview("INC-2041")
+        d.app.buttons["start-session"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "空きが少ないのに確認が出ない")
+        alert.buttons["やめる"].tap()
+        let start = d.app.buttons["start-session"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "やめたら起動前の画面に残る")
+        // 起動の途中はボタンが押せなくなる（isBusy）。時間に頼らずに、起動していないことを確かめる
+        XCTAssertTrue(start.isEnabled, "やめたのに起動した")
+        XCTAssertFalse(d.app.buttons["reset"].exists, "やめたのに起動した")
+        d.backToList()
+
+        // 中断の行の「再開」
+        let restart = d.app.buttons["restart-interrupted"]
+        XCTAssertTrue(restart.waitForExistence(timeout: 10))
+        restart.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "再開でも確認が出る")
+        alert.buttons["やめる"].tap()
+        XCTAssertFalse(alert.waitForExistence(timeout: 2))
+        XCTAssertTrue(restart.isEnabled, "やめたのに起動した（起動の途中は一覧のボタンが押せない）")
+        XCTAssertFalse(d.app.buttons["reset"].exists, "やめたのに起動した")
+        XCTAssertEqual(d.status("INC-2087"), "中断")
     }
 
     /// ライセンスの画面（PRD 3 章）。一覧の最後の行から開き、ツールバーには置かない。CI では licenses.json を同梱してから走る
@@ -76,6 +109,10 @@ final class ListFlowUITests: SessionTestCase {
         let licenses = app.buttons["licenses"]
         for _ in 0..<5 where !licenses.isHittable { app.swipeUp() }
         XCTAssertTrue(licenses.isHittable, "一覧の最後にライセンスの行が出ない")
+        // 審査ガイドライン 5.1.1(i): アプリの中からポリシーを開ける。開くと Safari に移るので、押さずに行と行き先を確かめる
+        for id in ["privacy-policy", "support"] {
+            XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.exists, "一覧の最後に \(id) の行が無い")
+        }
         licenses.tap()
         XCTAssertTrue(app.navigationBars["ライセンス"].waitForExistence(timeout: 10))
         let row = app.buttons["license-app/pocket-kernel"]

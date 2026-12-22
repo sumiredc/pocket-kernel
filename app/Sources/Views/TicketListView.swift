@@ -4,6 +4,7 @@ import SwiftUI
 /// チケットの一覧（PRD UC-1）。
 struct TicketListView: View {
     @Bindable var model: AppModel
+    @State private var confirmLowStorage = false
 
     var body: some View {
         List {
@@ -48,8 +49,23 @@ struct TicketListView: View {
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityIdentifier("licenses")
+                // App Store の審査ガイドライン 5.1.1(i) は、アプリの中にもポリシーへのリンクを求める。
+                // ページは site/ にあり、GitHub Pages で出す（docs/app-store.md）
+                Link(destination: SupportPages.privacy) {
+                    Label("プライバシーポリシー", systemImage: "hand.raised")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("privacy-policy")
+                Link(destination: SupportPages.support) {
+                    Label("サポート", systemImage: "questionmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("support")
             }
         }
+        .lowStorageAlert(isPresented: $confirmLowStorage) { Task { await model.restartInterrupted(allowLowStorage: true) } }
         .listStyle(.insetGrouped)
         .navigationTitle("チケット")
         .toolbar {
@@ -158,7 +174,9 @@ struct TicketListView: View {
             NamedIcon(symbol: TicketStatus.interrupted.symbol, name: TicketStatus.interrupted.name, tint: .orange)
             Text("\(ticket.id) 中断").monospaced()
             Spacer()
-            Button { Task { await model.restartInterrupted() } } label: {
+            Button {
+                Task { if await model.restartInterrupted() == .confirmLowStorage { confirmLowStorage = true } }
+            } label: {
                 Label("再開", systemImage: "arrow.counterclockwise")
             }
             .buttonStyle(.bordered)

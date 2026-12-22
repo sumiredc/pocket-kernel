@@ -1,5 +1,6 @@
 #!/bin/sh
-# 製品のアーカイブを、App Store Connect の API キーで TestFlight（内部テストだけ）に上げる（docs/release.md 5 章）。
+# 製品のアーカイブを、App Store Connect の API キーで TestFlight に上げる（docs/release.md 5 章）。
+# 内部テスト専用にはしない。専用で上げたビルドは App Store の審査に出せないため。内部テストのグループには、専用でなくても配られる。
 # 非公開リポジトリの CI が使う。手で上げるときは、今までどおり Organizer でもよい。
 #
 #   PK_TEAM_ID=… PK_ASC_KEY_PATH=… PK_ASC_KEY_ID=… PK_ASC_ISSUER_ID=… scripts/upload-testflight.sh <xcarchive>
@@ -23,7 +24,7 @@ usage() {
 	exit 2
 }
 
-# export_options <出力先>: 書き出しの設定。Organizer の「TestFlight Internal Only」と、
+# export_options <出力先>: 書き出しの設定。Organizer の「App Store Connect」で、
 # 「Manage Version and Build Number」を外すことに合わせる（外さないとビルド番号が書き換わり、タグと合わなくなる）
 export_options() {
 	cat >"$1" <<PLIST
@@ -35,8 +36,6 @@ export_options() {
 	<string>app-store-connect</string>
 	<key>destination</key>
 	<string>upload</string>
-	<key>testFlightInternalTestingOnly</key>
-	<true/>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>
 	<key>signingStyle</key>

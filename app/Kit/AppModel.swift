@@ -83,6 +83,8 @@ public enum SelectOutcome: Equatable, Sendable {
     case preview
     /// 別のチケットが対応中。破棄してよいかを利用者に確かめる
     case confirmDiscard
+    /// 端末の空きが少なく、進捗を保存できないことがある。続けるかを利用者に確かめる（何も起動・破棄していない）
+    case confirmLowStorage
     case started
     case failed
 }
@@ -137,16 +139,20 @@ public final class AppModel {
     @ObservationIgnored private let runner = CoreRunner()
     @ObservationIgnored private let makeTerminal: @MainActor () -> TerminalSink
     @ObservationIgnored private let randomSeed: () -> Int64
+    /// 進捗の保存先の空き（バイト）。読めなければ nil。読むのはアプリのターゲット（Kit には判定だけを置く）
+    @ObservationIgnored private let availableStorage: () -> Int64?
 
     /// アプリに 1 つだけ作る。前回の対応中を中断に移すのは attach のとき。
     public init(
         store: StateStore,
         makeTerminal: @escaping @MainActor () -> TerminalSink,
-        randomSeed: @escaping () -> Int64 = { Int64.random(in: 1...Int64(Int32.max)) }
+        randomSeed: @escaping () -> Int64 = { Int64.random(in: 1...Int64(Int32.max)) },
+        availableStorage: @escaping () -> Int64? = { nil }
     ) {
         self.store = store
         self.makeTerminal = makeTerminal
         self.randomSeed = randomSeed
+        self.availableStorage = availableStorage
         saved = store.state
     }
 
@@ -229,8 +235,9 @@ public final class AppModel {
     /// 起動前の画面の「対応を開始」。別のチケットが対応中なら、破棄してよいかを確かめる。
     /// 起動に失敗したら、起動前の画面のまま知らせる（読んでいた内容から離れないため）
     @discardableResult
-    public func startPreview() async -> SelectOutcome {
+    public func startPreview(allowLowStorage: Bool = false) async -> SelectOutcome {
         guard !isBusy, let p = preview else { return .failed }
+        if !allowLowStorage, storageIsLow { return .confirmLowStorage }
         if session != nil { return .confirmDiscard }
         operating = true
         defer { operating = false }
@@ -239,8 +246,9 @@ public final class AppModel {
 
     /// 起動前の画面で破棄を了承した: 対応中の環境を破棄してから、開いたときの seed で起動する。
     @discardableResult
-    public func discardAndStartPreview() async -> SelectOutcome {
+    public func discardAndStartPreview(allowLowStorage: Bool = false) async -> SelectOutcome {
         guard !isBusy, let p = preview else { return .failed }
+        if !allowLowStorage, storageIsLow { return .confirmLowStorage }
         operating = true
         defer { operating = false }
         await discardCurrent()
@@ -249,8 +257,9 @@ public final class AppModel {
 
     /// 破棄を了承した: 対応中の環境を破棄してから、新しい環境を起動する。
     @discardableResult
-    public func discardAndStart(_ ticket: TicketSummary, seed: Int64? = nil) async -> SelectOutcome {
+    public func discardAndStart(_ ticket: TicketSummary, seed: Int64? = nil, allowLowStorage: Bool = false) async -> SelectOutcome {
         guard !isBusy else { return .failed }
+        if !allowLowStorage, storageIsLow { return .confirmLowStorage }
         operating = true
         defer { operating = false }
         await discardCurrent()
@@ -259,8 +268,9 @@ public final class AppModel {
 
     /// 中断の行から、同じ seed で始め直す。
     @discardableResult
-    public func restartInterrupted() async -> SelectOutcome {
+    public func restartInterrupted(allowLowStorage: Bool = false) async -> SelectOutcome {
         guard !isBusy, let (ticket, seed) = interruptedTicket else { return .failed }
+        if !allowLowStorage, storageIsLow { return .confirmLowStorage }
         operating = true
         defer { operating = false }
         return await start(ticket, seed: seed)
@@ -271,6 +281,10 @@ public final class AppModel {
         store.dismissedInterrupted()
         saved = store.state
     }
+
+    /// 環境を起動するすべての入り口が、起動・破棄の前に見る（PrivacyInfo.xcprivacy の E174.1）。
+    /// 確認の画面を別の確認と重ねないよう、画面が先に見るためにも公開する
+    public var storageIsLow: Bool { StorageCheck.isLow(availableStorage()) }
 
     private func start(_ ticket: TicketSummary, seed: Int64?, keepPreviewOnFailure: Bool = false) async -> SelectOutcome {
         guard let core else { return .failed }
@@ -351,9 +365,9 @@ public final class AppModel {
 
     /// リセットに失敗した後、同じ seed で始め直す（破棄して開始する）。
     @discardableResult
-    public func restartAfterBroken() async -> SelectOutcome {
+    public func restartAfterBroken(allowLowStorage: Bool = false) async -> SelectOutcome {
         guard let s = session else { return .failed }
-        return await discardAndStart(s.ticket, seed: s.seed)
+        return await discardAndStart(s.ticket, seed: s.seed, allowLowStorage: allowLowStorage)
     }
 
     /// リセットに失敗した後、一覧に戻る。今の環境は残らない。

@@ -130,6 +130,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pocket Kernel
+        # 通信せず、どの機能にも暗号を使わない。同梱の Linux の OpenSSL などは公開のオープンソースの標準の暗号だけなので、免除と判断した（docs/app-store.md）
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         # iPhone だけ。xcodegen はターゲットに既定で "1,2" を置き、プロジェクト全体の値は効かないので、ターゲットに書く
         TARGETED_DEVICE_FAMILY: "1"
         # 仮想アドレス空間の上限を広げる（理由は docs/measurements.md の「実機（TestFlight）」。App ID にも同じ Capability が要る: docs/release.md）

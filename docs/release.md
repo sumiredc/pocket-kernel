@@ -82,9 +82,25 @@ PK_TEAM_ID=<チーム ID> scripts/archive-release.sh --measure 128 /path/to/priv
 
 前のリリースのタグから非公開リポジトリのチケットが変わっていれば、製品のアーカイブを上げる前に、ゲストのメモリを製品と同じ 256MB にした計測用のアーカイブ（`--measure 256`）で iPhone SE（第 3 世代）の開始の時間を測り、PRD 3 章の性能の目標に収まることを確かめる。手順は[実測値](measurements.md)の「計測の手順」。開始の時間はチケットの準備の重さで決まり、CI の runner は速さが実機と違うので、目標を確かめられるのは実機だけのため。
 
+### プライバシーマニフェストを確かめる
+
+`app/Sources/PrivacyInfo.xcprivacy` は、アプリが持つ理由の要る API（Apple の「Describing use of required reason API」）を申告する。go-linux や Go の版を上げたとき、Swift で新しい API を使ったときは、アーカイブの実行ファイルが持つ API の種類と、申告の種類が一致するかを確かめる。申告の無い API があると、アップロードで止まる。
+
+```sh
+app=build/PocketKernel-<版>-<ビルド番号>.xcarchive/Products/Applications/PocketKernel.app
+for b in "$app/PocketKernel" "$app/Frameworks/PocketKernelKit.framework/PocketKernelKit"; do
+	nm -u "$b" | grep -E '_(stat|fstat|fstatat|lstat|getattrlist|getattrlistbulk|fgetattrlist|getattrlistat|statfs|fstatfs|statvfs|fstatvfs|mach_absolute_time)$'
+done
+grep -rnE 'UserDefaults|AppStorage|systemUptime|attributesOfItem|modificationDate|creationDate|volumeAvailable' app/Sources app/Kit \
+	build/DerivedData/SourcePackages/checkouts/SwiftTerm/Sources
+plutil -p "$app/PrivacyInfo.xcprivacy"
+```
+
+SwiftTerm は静的にリンクされ、Swift の API は `nm -u` に名前で出ないので、ソースの grep で見る（今の版では `UserDefaults` は Mac 用のファイルにだけある）。`stat` の仲間はファイルの時刻、`statfs` の仲間と `volumeAvailable` はディスクの空き、`mach_absolute_time` と `systemUptime` は起動からの時間、`UserDefaults` と `AppStorage` は User Defaults の区分になる。
+
 ## 5. アップロードする
 
-製品のアーカイブは、API キーを使って `scripts/upload-testflight.sh` で上げる（非公開リポジトリの CI はこちらを使う）か、Organizer で手で上げる。計測用のアーカイブは Organizer で上げる。どちらも TestFlight の内部テストだけに上げ、ビルド番号は書き換えない（書き換えるとリリースのタグと合わなくなる）。
+製品のアーカイブは、API キーを使って `scripts/upload-testflight.sh` で上げる（非公開リポジトリの CI はこちらを使う）か、Organizer で手で上げる。計測用のアーカイブは Organizer で上げる。製品のアーカイブは内部テスト専用にしない（専用で上げたビルドは App Store の審査に出せない。Apple Developer Forums の複数の報告による。Apple の文書では確かめていない。内部テストのグループには専用でなくても配られる）。計測用のアーカイブは審査に出さないので、内部テスト専用で上げる。どちらもビルド番号は書き換えない（書き換えるとリリースのタグと合わなくなる）。
 
 ### API キーで上げる
 
@@ -103,8 +119,8 @@ PK_TEAM_ID=<チーム ID> PK_ASC_KEY_PATH=<.p8 のパス> PK_ASC_KEY_ID=<キー 
 PK_TEAM_ID=<チーム ID> scripts/upload-testflight.sh --print-export-options
 ```
 
-API キーの権限（App Manager か Admin か）は、まだ確かめていない。非公開リポジトリの CI で初めて上げたときに確かめて、ここに書く。
+API キーの権限は Admin が要る。署名を Xcode の自動の管理に任せていて、配布用の証明書を作るのに Admin が要るため（App Manager では、CI で「Cloud signing permission error」になった）。
 
 ### Organizer で上げる
 
-できたアーカイブを `open` で開いて、Xcode の Organizer（Window → Organizer）に取り込む。Organizer は Xcode の既定の置き場所のアーカイブしか並べないため。取り込んだアーカイブを選び、Distribute App から App Store Connect に上げる。「TestFlight Internal Only」を選び、「Manage Version and Build Number」は外す。
+できたアーカイブを `open` で開いて、Xcode の Organizer（Window → Organizer）に取り込む。Organizer は Xcode の既定の置き場所のアーカイブしか並べないため。取り込んだアーカイブを選び、Distribute App から App Store Connect に上げる。製品のアーカイブは「App Store Connect」、計測用のアーカイブは「TestFlight Internal Only」を選ぶ。どちらも「Manage Version and Build Number」は外す。

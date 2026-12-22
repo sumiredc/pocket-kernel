@@ -46,4 +46,16 @@ enum LaunchOptions {
         return false
         #endif
     }
+
+    /// 進捗の保存先がある volume の空き（バイト）。読めなければ nil（PrivacyInfo.xcprivacy の E174.1）
+    static func availableStorage() -> Int64? {
+        #if DEBUG
+        // UI テストが、空きの少ない端末を差し替えるため
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-pk-free-bytes"), i + 1 < args.count { return Int64(args[i + 1]) }
+        #endif
+        // state.json と Application Support はまだ無いことがあるので、必ずあるホームディレクトリで読む（同じ volume）
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        return try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+    }
 }
