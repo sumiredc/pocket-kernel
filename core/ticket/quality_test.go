@@ -300,53 +300,70 @@ func (discard) OnOutput([]byte)   {}
 func (discard) OnShellRestart()   {}
 func (discard) OnMachineStopped() {}
 
+// sessionViewKeys は、SessionView の JSON にあってよい項目。
+var sessionViewKeys = []string{"causes", "difficulty", "genre", "hint_total", "hints", "host", "id", "received_minutes", "reporter", "reports", "seed", "source", "state", "symptom", "target_minutes", "title"}
+
 // TestSessionViewHasNoAnswer は、variant ごとに、Swift が受け取る SessionView の JSON に、
 // 正解・解説・模範手順・variant の id が無いことを確かめる（PRD 3 章の採点の公正さ）。
 func TestSessionViewHasNoAnswer(t *testing.T) {
 	openImage(t)
+	for _, tk := range loadTickets(t) {
+		// ヒントの段階数が variant で違うと、開く前から種類が分かる
+		hintTotals := map[int]bool{}
+		for variant, seed := range seedPerVariant(t, tk) {
+			inst, err := tk.Instantiate(seed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hintTotals[len(inst.Hints)] = true
+			t.Run(fmt.Sprintf("%s/seed-%d-%s", tk.ID, seed, variant), func(t *testing.T) {
+				t.Parallel()
+				sessionViewHasNoAnswer(t, inst)
+			})
+		}
+		if len(hintTotals) != 1 {
+			t.Errorf("%s: ヒントの段階数が variant で違う: %v", tk.ID, hintTotals)
+		}
+	}
+}
+
+func sessionViewHasNoAnswer(t *testing.T, inst *ticket.Instance) {
+	acquireVM(t)
+	// Core は VM を 1 台しか動かさないので、並列に動かすテストごとに作る
 	core, err := mobile.NewCore(imagePath(), ticketsDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := []string{"causes", "difficulty", "genre", "hint_total", "hints", "host", "id", "received_minutes", "reporter", "reports", "seed", "source", "state", "symptom", "target_minutes", "title"}
-	for _, tk := range loadTickets(t) {
-		hintTotals := map[float64]bool{}
-		for _, seed := range seedPerVariant(t, tk) {
-			inst, _ := tk.Instantiate(seed)
-			view, err := core.Start(tk.ID, seed, 24, 80, discard{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			// ヒントをすべて開いても、答えは出ない
-			for range inst.Hints {
-				if view, err = core.OpenHint(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			core.Discard()
-
-			var m map[string]any
-			if err := json.Unmarshal([]byte(view), &m); err != nil {
-				t.Fatal(err)
-			}
-			hintTotals[m["hint_total"].(float64)] = true
-			var keys []string
-			for k := range m {
-				keys = append(keys, k)
-			}
-			slices.Sort(keys)
-			if !slices.Equal(keys, allowed) {
-				t.Errorf("%s: SessionView の項目 = %v", tk.ID, keys)
-			}
-			for _, secret := range []string{inst.Explanation, inst.Steps, `"` + inst.Variant.ID + `"`, "correct"} {
-				if strings.Contains(view, jsonText(secret)) {
-					t.Errorf("%s seed %d: SessionView に答えがある: %q", tk.ID, seed, secret)
-				}
-			}
+	defer core.Discard()
+	view, err := core.Start(inst.Ticket.ID, inst.Seed, 24, 80, discard{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ヒントをすべて開いても、答えは出ない
+	for range inst.Hints {
+		if view, err = core.OpenHint(); err != nil {
+			t.Fatal(err)
 		}
-		// ヒントの段階数が variant で違うと、開く前から種類が分かる
-		if len(hintTotals) != 1 {
-			t.Errorf("%s: hint_total が variant で違う: %v", tk.ID, hintTotals)
+	}
+
+	var m map[string]any
+	if err := json.Unmarshal([]byte(view), &m); err != nil {
+		t.Fatal(err)
+	}
+	if got := m["hint_total"]; got != float64(len(inst.Hints)) {
+		t.Errorf("hint_total = %v、%d のはず", got, len(inst.Hints))
+	}
+	var keys []string
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	if !slices.Equal(keys, sessionViewKeys) {
+		t.Errorf("SessionView の項目 = %v", keys)
+	}
+	for _, secret := range []string{inst.Explanation, inst.Steps, `"` + inst.Variant.ID + `"`, "correct"} {
+		if strings.Contains(view, jsonText(secret)) {
+			t.Errorf("SessionView に答えがある: %q", secret)
 		}
 	}
 }
