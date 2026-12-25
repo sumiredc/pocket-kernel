@@ -419,7 +419,7 @@ scripts/build-image.sh
 - **イメージは、書いたときと同じ版の go-linux でしか読めない。** 違う版で作ったものは `oci.Read` がエラーを返すので、コアは `NewCore` でそのエラーをそのまま返す。CI でも、ビルドした `base.img` を `oci.Read` で読めることを確かめる
 - `base.img` は 93MB あり、リポジトリには入れない。出力先の既定は `build/base.img`（`.gitignore` 済み）
 - `scripts/build-image.sh` は、イメージに入ったパッケージの記録 `/lib/apk/db/installed` も `build/apk-installed` に書き出す。`base.img` から中のファイルを読む API は go-linux に無いので、同じタグの Docker イメージから取り出す
-- CI では、イメージのジョブが `base.img` と `apk-installed` を作り（キャッシュも 2 つ一緒）、`base.img` を成果物（artifact）として Go のジョブと、iOS のビルドをするジョブ（ビルドの検査のジョブと、テスト用のビルドを 1 回だけ作るジョブ）に渡す。テストは 3 組に分けて別の runner で流し（単体テストはそのうち 1 組）、各組はテスト用のビルドと同時に始めてシミュレータを起動し、ビルドが成功するのを待ってその出来上がりを取る（起動の待ちとビルドを重ねるため）。作るのに使うファイル（`image/Dockerfile`・`scripts/build-image.sh`・`core/cmd/imagebuild/`・`core/go.mod`・`core/go.sum`）の中身をキーにキャッシュし、変わらなければビルドを飛ばす。go-linux の版は `go.mod` と `go.sum` に含まれる
+- CI では、イメージのジョブが `base.img` と `apk-installed` を作り（キャッシュも 2 つ一緒）、`base.img` を成果物（artifact）として Go のジョブと、iOS のビルドをするジョブ（ビルドの検査のジョブと、テスト用のビルドを 1 回だけ作るジョブ）に渡す。テストは 3 組に分けて別の runner で流し（単体テストはそのうち 1 組）、各組はテスト用のビルドが成功してから始め、その出来上がりを取る（組が macOS の runner を持ったままビルドを待つと、runner が足りないときにビルドが始まれず、どちらも失敗するため）。作るのに使うファイル（`image/Dockerfile`・`scripts/build-image.sh`・`core/cmd/imagebuild/`・`core/go.mod`・`core/go.sum`）の中身をキーにキャッシュし、変わらなければビルドを飛ばす。go-linux の版は `go.mod` と `go.sum` に含まれる
 - ベースの `alpine:3.22` のタグが指す中身が変わっても、キャッシュのキーは変わらない。キャッシュが残る間は、前に作ったイメージを使い続ける
 - **製品のビルドの `base.img` は、リリース（10 章）に添付したものを使い、手元で作り直さない。** Dockerfile の `apk add` はビルドした時点の最新の版を入れるので、作り直すと、リリースに添付したソースと中身が合わないことがある。リリースのワークフローは、キャッシュを使わずに `base.img`・`apk-installed`・`licenses.json` を作り、ソースと一緒に添付する
 - 収録するパッケージは PRD 9 章が正。Dockerfile はそれに合わせる
