@@ -30,22 +30,24 @@ go_runtime:
   license: BSD-3-Clause
   url: https://go.dev/
 
-# go-linux v0.1.1 の THIRD-PARTY.md から書き写した、linuxwasm2go（カーネルと initramfs）の中身。
+# go-linux v0.3.0 の THIRD-PARTY.md から書き写した、linuxwasm2go（カーネルと initramfs）の中身。ただし、その文書は
+# linuxwasm2go と linux-wasm を v0.3.1 と書いているが、go.mod が使うのは v0.4.0 なので、その 2 つは v0.4.0 に合わせた。
 # text は go-linux のモジュールの中のパス。版を上げたら THIRD-PARTY.md を読み直す。
+# linuxwasm2go のモジュールにも THIRD-PARTY.md があり、go-linux のものに無い部品（utmps・skalibs）も書いてあるので、両方を読む。
 go_linux:
-  go_linux_version: v0.1.1
-  linuxwasm2go_version: v0.1.0
+  go_linux_version: v0.3.0
+  linuxwasm2go_version: v0.4.0
   items:
     - name: Linux
       version: 7.3.8
       license: GPL-2.0-only
       text: licenses/unkernel/LICENSE
     - name: BusyBox
-      version: 1.37.0-r31
+      version: 1.37.0-r32
       license: GPL-2.0-only
       text: licenses/unkernel/LICENSE
     - name: unkernel のプログラム（kw）
-      version: v0.3.0-261207-8a09fc1
+      version: v0.3.0-261211-8c60aa6
       license: GPL-2.0-or-later
       text: licenses/unkernel/LICENSE
     - name: musl
@@ -61,16 +63,13 @@ go_linux:
   # aports は aports のコミットのディレクトリを取って git の tree の id で確かめる。
   # THIRD-PARTY.md と、そこから辿れる版（unkernel の kernel/build.sh・guest/base/pins.sh、linux-wasm の go.mod）から作った。
   sources:
-    # unkernel のパッチ・自前のコード・カーネルと initramfs のビルドの手順と、翻訳の入力（THIRD-PARTY.md の SHA-256 と同じ）
+    # unkernel のパッチ・自前のコード・カーネルと initramfs のビルドの手順。カーネルは linux-wasm がこのソースからビルドする
     - name: unkernel
-      version: v0.3.0-261207-8a09fc1
+      version: v0.3.0-261211-8c60aa6
       files:
-        - name: unkernel-8a09fc177abc18a8b5b92dba0ddb2f1ee2a0ae2f.tar.gz
-          url: https://github.com/pithings/unkernel/archive/8a09fc177abc18a8b5b92dba0ddb2f1ee2a0ae2f.tar.gz
-          sha256: d230d6edce472473debc6189cfe8d2d29a2293588462eaa0384875ad8dba2e37
-        - name: unkernel-up.wasm
-          url: https://github.com/pithings/unkernel/releases/download/v0.3.0-261207-8a09fc1/unkernel-up.wasm
-          sha256: 74d63419e054458a1a7934b220f74afa78958db161644be58e8f6fed4da418e9
+        - name: unkernel-8c60aa603a3e57e385b2abc7217702faf9a6cf81.tar.gz
+          url: https://github.com/pithings/unkernel/archive/8c60aa603a3e57e385b2abc7217702faf9a6cf81.tar.gz
+          sha256: 007b34370ac4c6376f071da8b91fd16b6307edaed3bf1ee2a5078e5fb0653d24
     # unkernel の kernel/build.sh の LINUX_BASE（stable のコミット 5c98661…）。kernel.org の tarball は git archive で作られ、
     # そのコミットを持つ（git get-tar-commit-id）。sha256 は kernel.org の署名した sha256sums.asc と同じ
     - name: linux
@@ -80,30 +79,52 @@ go_linux:
           url: https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.8.tar.xz
           sha256: 92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec
           git_commit: 5c986616994475d0e5f56f22dfddd2fadcd2c07b
-    # initramfs の BusyBox（Alpine の busybox-static-1.37.0-r31）
+    # initramfs の BusyBox（Alpine の busybox-static-1.37.0-r32）
     - name: busybox
-      version: 1.37.0-r31
+      version: 1.37.0-r32
       files:
         - name: busybox-1.37.0.tar.bz2
           url: https://busybox.net/downloads/busybox-1.37.0.tar.bz2
           sha256: 3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
       aports:
-        commit: c3ef5d10e6ef6528852c51f0564963e2f8c1be19
+        commit: b52cea3aa8201f39769a614bd1a3d422eafc8a1c
         dir: main/busybox
-        tree: 873d57bf7455f5634d3ddf2731ab13062986771d
-    # BusyBox が静的にリンクする Alpine の musl。busybox-static-1.37.0-r31 を作った aports c3ef5d10 の main/musl
-    # （1.2.5-r21）。aports で main/musl は 2025-10-13 の f2036bfe（1.2.5 に戻す）の後、2026-03-21 の 0fe13da7（1.2.6）まで
-    # 変わっておらず、c3ef5d10（2026-01-10）の時点の musl-dev はこの版。unkernel の pins.sh は apk の SHA-256 だけを持つ
+        tree: 7e5863cac7d577474e65128eb0220c7a073d1be0
+    # BusyBox が静的にリンクする Alpine の musl。busybox-static-1.37.0-r32 を作った aports b52cea3a の main/musl
+    # （1.2.6-r3）。b52cea3a（2026-12-01）の時点で main/musl の最後の変更は 2026-10-21 の 8f79d393 なので、
+    # ビルドに使われた musl-dev はこの版と推定した。unkernel の pins.sh は busybox-static の apk の SHA-256 だけを持つ
     - name: alpine-musl
-      version: 1.2.5-r21
+      version: 1.2.6-r3
       files:
-        - name: musl-1.2.5.tar.gz
-          url: https://musl.libc.org/releases/musl-1.2.5.tar.gz
-          sha256: a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+        - name: musl-1.2.6.tar.gz
+          url: https://musl.libc.org/releases/musl-1.2.6.tar.gz
+          sha256: d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
       aports:
-        commit: c3ef5d10e6ef6528852c51f0564963e2f8c1be19
+        commit: b52cea3aa8201f39769a614bd1a3d422eafc8a1c
         dir: main/musl
-        tree: 0785ad5390d0673014c6bad4e7ee06c4dd10c3ee
+        tree: 91ac4452385f6c3e888fba5b4b085e905e58c4af
+    # BusyBox が静的にリンクする utmps と、それが使う skalibs（どちらも ISC。main/busybox の APKBUILD の libutmps）。
+    # 版は musl と同じく、aports b52cea3a の時点の main/utmps と main/skalibs から推定した
+    - name: utmps
+      version: 0.1.3.3-r0
+      files:
+        - name: utmps-0.1.3.3.tar.gz
+          url: https://skarnet.org/software/utmps/utmps-0.1.3.3.tar.gz
+          sha256: e2212bd02fe17730424f7f5e30a4dde71d0862a52b23d8b729eed74420a349a2
+      aports:
+        commit: b52cea3aa8201f39769a614bd1a3d422eafc8a1c
+        dir: main/utmps
+        tree: b6f89bb66611dfc8de24c0b875094d03236e6fe7
+    - name: skalibs
+      version: 2.15.0.0-r0
+      files:
+        - name: skalibs-2.15.0.0.tar.gz
+          url: https://skarnet.org/software/skalibs/skalibs-2.15.0.0.tar.gz
+          sha256: 7fde96e8afb4191593a15328883e9c7726c96891cf071222146821e8c87f8007
+      aports:
+        commit: b52cea3aa8201f39769a614bd1a3d422eafc8a1c
+        dir: main/skalibs
+        tree: 4a9ee54467ec24599696760c36ce52931ece7a10
     # kwbox が静的にリンクする musl と、Zig の libc と compiler_rt
     - name: musl
       version: 1.2.5
@@ -119,23 +140,23 @@ go_linux:
           sha256: 43186959edc87d5c7a1be7b7d2a25efffd22ce5807c7af99067f86f99641bfdf
     # 翻訳の道具（linux-wasm と、その go.mod の wasm2go）と、その出力のモジュール（go.sum の linuxwasm2go と同じ zip）
     - name: linux-wasm
-      version: v0.1.0
+      version: v0.4.0
       files:
-        - name: linux-wasm-18c33057bf480abb2d24b580354e9c5f4eccd8d7.tar.gz
-          url: https://github.com/goccy/linux-wasm/archive/18c33057bf480abb2d24b580354e9c5f4eccd8d7.tar.gz
-          sha256: dca3cfdd0b8e3b76d62a6f8d7750e470e5c88ddb4239a817debf0ef2105b6380
+        - name: linux-wasm-45ad8a7f442f7306d613093b28ed079e2c11e539.tar.gz
+          url: https://github.com/goccy/linux-wasm/archive/45ad8a7f442f7306d613093b28ed079e2c11e539.tar.gz
+          sha256: 3a60fbe7f9851a329e657cbb38124a9a57a74f1e07e9163195ec1d4b8ba019d2
     - name: wasm2go
-      version: v0.7.0
+      version: v0.9.1
       files:
-        - name: wasm2go-2b926281973ab6119988aa07d511504c472cab27.tar.gz
-          url: https://github.com/goccy/wasm2go/archive/2b926281973ab6119988aa07d511504c472cab27.tar.gz
-          sha256: 78189a2ad5216170083b2a71809e36cdebc85ef2f1266b6a39dcf6454bb88d91
+        - name: wasm2go-72c98d6eb76e515d2682b9259e1139be979861dc.tar.gz
+          url: https://github.com/goccy/wasm2go/archive/72c98d6eb76e515d2682b9259e1139be979861dc.tar.gz
+          sha256: 036ad0be6c3207e6ed31b230fc5e331547c82afd9240d411df093567c4f854f8
     - name: linuxwasm2go
-      version: v0.1.0
+      version: v0.4.0
       files:
-        - name: linuxwasm2go-v0.1.0.zip
-          url: https://proxy.golang.org/github.com/goccy/linuxwasm2go/@v/v0.1.0.zip
-          sha256: 93628b8639408d7cbe902aea667e90441374bb6a233ed020bb64356c888ab573
+        - name: linuxwasm2go-v0.4.0.zip
+          url: https://proxy.golang.org/github.com/goccy/linuxwasm2go/@v/v0.4.0.zip
+          sha256: 896b477664c0d6077c2c484f39507638f3f6de66b2292da0e731f72e365cadc8
 
 # app/Package.resolved の各パッケージ。linked: true のものは version を書き、版が変わったら読み直す。
 swift:

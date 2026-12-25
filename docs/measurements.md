@@ -46,7 +46,7 @@ flowchart LR
 5. TestFlight アプリの「以前のビルド」で次の MB のビルドに入れ替え、4 を行う。結果の先頭のビルド番号で、どのビルドの結果かを確かめる
 6. 強制終了されたかは、「設定 > プライバシーとセキュリティ > 解析と改善 > 解析データ」の `JetsamEvent-*.ips` で確かめる
 
-アプリはエンタイトルメント Extended Virtual Addressing を付けて署名する。go-linux が VM 1 台ごとに予約する約 8 GiB の仮想アドレス空間は、iOS の既定の上限では通らないため（下の「結果」）。
+アプリはエンタイトルメント Extended Virtual Addressing を付けて署名する。go-linux v0.1.1 が VM 1 台ごとに予約する約 8 GiB の仮想アドレス空間が、iOS の既定の上限では通らなかったため（下の「結果」）。v0.3.0 の予約は「ゲストのメモリ + 約 4 GiB」に減ったが、既定の上限で通るかは確かめていないので、付けたままにする。
 
 ### シミュレータ
 
@@ -70,6 +70,7 @@ cat "$(xcrun simctl get_app_container <UDID> com.sumiredc.pocketkernel data)/Doc
 ### iPhone SE（第 3 世代、実機）
 
 - 計測日: 2026-12-17
+- go-linux: v0.1.1。今のコアが使う v0.3.0 では、まだ計測していない
 - 端末: iPhone SE（第 3 世代、`iPhone12,8`）、iOS 27.2.1、RAM 2957MB（計測の画面が端末から読んだ値）
 - ビルド: `v0.1.0-4` の計測用ビルド `4.128`・`4.256` と、`v0.1.0-5` の `5.256`（TestFlight、エンタイトルメントあり）。`5.256` は、開始が目標を超えた 2 件のチケットの準備を軽くした後のビルド
 - チケット: 製品の 15 件。チケットごとの値は、チケットと同じく非公開リポジトリにある
@@ -101,6 +102,7 @@ error: <最初のチケット> seed=1 Start: session: 起動できない: linux:
 シミュレータはホストの Mac の CPU とメモリで動き、jetsam もかからない（`available` は 0 と出る）。iOS 向けのビルドが動くことの確認と、実機との速度の比を取るための参考値として扱う。
 
 - 計測日: 2026-12-11
+- go-linux: v0.1.1
 - ホスト: MacBook Pro（Apple M3 Max）、Xcode 26.6
 - ビルド: Debug、`Core.xcframework` は `ios-arm64-simulator`
 
