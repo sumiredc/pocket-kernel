@@ -102,6 +102,7 @@ error: <最初のチケット> seed=1 Start: session: 起動できない: linux:
 シミュレータはホストの Mac の CPU とメモリで動き、jetsam もかからない（`available` は 0 と出る）。iOS 向けのビルドが動くことの確認と、実機との速度の比を取るための参考値として扱う。
 
 - 計測日: 2026-12-11
+- go-linux: v0.1.1
 - ホスト: MacBook Pro（Apple M3 Max）、Xcode 26.6
 - ビルド: Debug、`Core.xcframework` は `ios-arm64-simulator`
 

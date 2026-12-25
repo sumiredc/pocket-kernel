@@ -33,6 +33,7 @@ go_runtime:
 # go-linux v0.3.0 の THIRD-PARTY.md から書き写した、linuxwasm2go（カーネルと initramfs）の中身。ただし、その文書は
 # linuxwasm2go と linux-wasm を v0.3.1 と書いているが、go.mod が使うのは v0.4.0 なので、その 2 つは v0.4.0 に合わせた。
 # text は go-linux のモジュールの中のパス。版を上げたら THIRD-PARTY.md を読み直す。
+# linuxwasm2go のモジュールにも THIRD-PARTY.md があり、go-linux のものに無い部品（utmps・skalibs）も書いてあるので、両方を読む。
 go_linux:
   go_linux_version: v0.3.0
   linuxwasm2go_version: v0.4.0
@@ -102,6 +103,28 @@ go_linux:
         commit: b52cea3aa8201f39769a614bd1a3d422eafc8a1c
         dir: main/musl
         tree: 91ac4452385f6c3e888fba5b4b085e905e58c4af
+    # BusyBox が静的にリンクする utmps と、それが使う skalibs（どちらも ISC。main/busybox の APKBUILD の libutmps）。
+    # 版は musl と同じく、aports b52cea3a の時点の main/utmps と main/skalibs から推定した
+    - name: utmps
+      version: 0.1.3.3-r0
+      files:
+        - name: utmps-0.1.3.3.tar.gz
+          url: https://skarnet.org/software/utmps/utmps-0.1.3.3.tar.gz
+          sha256: e2212bd02fe17730424f7f5e30a4dde71d0862a52b23d8b729eed74420a349a2
+      aports:
+        commit: b52cea3aa8201f39769a614bd1a3d422eafc8a1c
+        dir: main/utmps
+        tree: b6f89bb66611dfc8de24c0b875094d03236e6fe7
+    - name: skalibs
+      version: 2.15.0.0-r0
+      files:
+        - name: skalibs-2.15.0.0.tar.gz
+          url: https://skarnet.org/software/skalibs/skalibs-2.15.0.0.tar.gz
+          sha256: 7fde96e8afb4191593a15328883e9c7726c96891cf071222146821e8c87f8007
+      aports:
+        commit: b52cea3aa8201f39769a614bd1a3d422eafc8a1c
+        dir: main/skalibs
+        tree: 4a9ee54467ec24599696760c36ce52931ece7a10
     # kwbox が静的にリンクする musl と、Zig の libc と compiler_rt
     - name: musl
       version: 1.2.5
