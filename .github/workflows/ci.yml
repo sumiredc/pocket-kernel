@@ -225,8 +225,7 @@ jobs:
             exit 1
           fi
 
-  # UI テストと単体テストのためのビルドを 1 回だけ作り、出来上がりを UI テストの組（ios-test）に渡す。
-  # ジョブの名前「iOS test build」は scripts/ci-wait-job.sh で組が探すので、変えるときは ios-test も直す
+  # UI テストと単体テストのためのビルドを 1 回だけ作り、出来上がりを UI テストの組（ios-test）に渡す
   ios-test-build:
     name: iOS test build
     needs: [image]
@@ -296,13 +295,10 @@ jobs:
   # UI テストは組ごとに別の runner（シミュレータ 1 台）で流す。組は scripts/ui-test-shards.sh が持つ
   ios-test:
     name: iOS test (${{ matrix.shard }})
-    # テスト用のビルド（ios-test-build）は needs で待たない。同時に始めてシミュレータを起動し（初めての起動は約 7 分）、
-    # ビルドと重ねてから、ビルドのジョブが成功するのを待って出来上がりを取る
-    needs: [image]
+    # テスト用のビルドが終わってから始める。先に始めてシミュレータの起動をビルドと重ねると数分短くなるが、
+    # macOS の runner が足りないときに、組が runner を持ったまま、始まれないビルドを待って失敗する
+    needs: [ios-test-build]
     runs-on: macos-26
-    permissions:
-      contents: read
-      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -331,12 +327,8 @@ jobs:
           test -n "$udid" && [ "$udid" != null ] || { echo "::error::iOS $sdk の iPhone のシミュレータが無い"; exit 1; }
           echo "simulator: $(xcrun simctl list devices available | grep "$udid")"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          # 初めての起動は数分かかる（実測で約 7〜8 分）ので、ここで起動を始め、テスト用のビルドのジョブと重ねる。待つのはテストの前
+          # 初めての起動は数分かかる（実測で約 7〜8 分）ので、ここで起動を始め、出来上がりの取り出しと重ねる。待つのはテストの前
           xcrun simctl boot "$udid"
-      - name: Wait for test build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-wait-job.sh "iOS test build"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-test-products
