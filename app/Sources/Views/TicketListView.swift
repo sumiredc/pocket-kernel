@@ -257,11 +257,7 @@ struct TicketRow: View {
                 NamedIcon(symbol: status.symbol, name: status.name, tint: status.tint)
                     .accessibilityIdentifier("status-\(ticket.id)")
                     .accessibilityValue(status.name)
-                HStack(spacing: 6) {
-                    DifficultyBars(difficulty: ticket.difficulty)
-                    Text(receivedLabel(ticket.receivedMinutes)).font(.caption).foregroundStyle(.secondary)
-                        .accessibilityLabel("受付から \(receivedLabel(ticket.receivedMinutes))")
-                }
+                DifficultyBars(difficulty: ticket.difficulty)
             }
         }
     }
