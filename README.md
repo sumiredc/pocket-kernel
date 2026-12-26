@@ -1,6 +1,6 @@
 # pocket-kernel
 
-iPhone の中で本物の Linux を動かし、障害のチケットを調べて直す練習をする iOS アプリ。
+iPhone の中で本物の Linux を動かし、障害のチケットを調べて直す練習をする iOS アプリ。[App Store](https://apps.apple.com/jp/app/pocket-kernel/id6847644104) で配信している。
 何を作るかは [PRD.md](PRD.md)、どう作るかは [docs/design.md](docs/design.md) が正。
 
 ## License
