@@ -23,7 +23,7 @@ settings:
     # ライセンスの画面は、この 2 つからソースのリリースのタグ v<版>-<ビルド番号> を組み立てる。
     # 埋め込むフレームワークにも同じ版を付けるため、プロジェクト全体に置く
     MARKETING_VERSION: "1.0.1"
-    CURRENT_PROJECT_VERSION: "14"
+    CURRENT_PROJECT_VERSION: "15"
     CODE_SIGN_STYLE: Automatic
 targets:
   # 画面のロジック。Core.xcframework にも SwiftTerm にも依存しない（偽物の CoreService でユニットテストするため）
