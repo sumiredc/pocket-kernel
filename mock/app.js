@@ -175,11 +175,11 @@ function stub({ symptom, hints, causes }) {
 
 const SCENARIOS = [
   {
-    id: 'nginx-down', title: 'Nginx が応答しない', difficulty: 'easy', genre: 'service', target: '1〜3 分',
+    id: 'nginx-down', title: 'Nginx が応答しない', difficulty: 'easy', genre: 'service',
     playable: true, build: buildNginx,
   },
   {
-    id: 'api-port-busy', title: 'API サーバーが起動しない', difficulty: 'easy', genre: 'process', target: '1〜3 分',
+    id: 'api-port-busy', title: 'API サーバーが起動しない', difficulty: 'easy', genre: 'process',
     build: stub({
       symptom: 'api サービスの起動に失敗しています。起動ログの最後に「address already in use」と出ています。',
       hints: ['待ち受けようとしているポートを確かめましょう。', 'そのポートを今使っているのは誰でしょうか。', 'ss -ltnp や lsof -i でプロセスを特定できます。'],
@@ -187,7 +187,7 @@ const SCENARIOS = [
     }),
   },
   {
-    id: 'log-perm', title: 'アプリのログが出力されない', difficulty: 'easy', genre: 'storage', target: '1〜3 分',
+    id: 'log-perm', title: 'アプリのログが出力されない', difficulty: 'easy', genre: 'storage',
     build: stub({
       symptom: 'worker のログファイルが 1 時間前から更新されていません。worker のプロセスは動いています。',
       hints: ['worker はどのユーザーで動いていますか。', 'ログファイルとディレクトリの所有者と権限を見ましょう。', 'ls -l と ps -o user を突き合わせてみましょう。'],
@@ -195,7 +195,7 @@ const SCENARIOS = [
     }),
   },
   {
-    id: 'batch-failed', title: '夜間バッチが失敗した', difficulty: 'medium', genre: 'log', target: '3〜7 分',
+    id: 'batch-failed', title: '夜間バッチが失敗した', difficulty: 'medium', genre: 'log',
     build: stub({
       symptom: '昨夜の集計バッチが異常終了したと通知がありました。どの処理で失敗したかを特定してください。ログはローテーション済みです。',
       hints: ['昨夜のログは今のログファイルに残っていますか。', '.gz のまま検索するコマンドがあります。', 'エラーの直前に実行されていた処理を見ましょう。'],
@@ -203,7 +203,7 @@ const SCENARIOS = [
     }),
   },
   {
-    id: 'cpu-high', title: 'CPU 使用率が下がらない', difficulty: 'medium', genre: 'process', target: '3〜7 分',
+    id: 'cpu-high', title: 'CPU 使用率が下がらない', difficulty: 'medium', genre: 'process',
     build: stub({
       symptom: 'web-01 の CPU 使用率が 30 分以上 100% に張り付いています。この間デプロイは行っていません。',
       hints: ['CPU を使っているプロセスを特定しましょう。', 'そのプロセスの親は誰ですか。', '/proc/[pid]/cmdline と cwd を見ましょう。'],
@@ -211,7 +211,7 @@ const SCENARIOS = [
     }),
   },
   {
-    id: 'db-unreachable', title: 'DB に接続できない', difficulty: 'medium', genre: 'network', target: '3〜7 分',
+    id: 'db-unreachable', title: 'DB に接続できない', difficulty: 'medium', genre: 'network',
     build: stub({
       symptom: 'アプリから db.internal への接続が失敗しています。DB 自体は稼働していると DB チームから回答がありました。',
       hints: ['db.internal はどの IP アドレスに解決されていますか。', '名前解決の順番と、参照しているファイルを確かめましょう。', '/etc/hosts の内容を見ましょう。'],
@@ -219,7 +219,7 @@ const SCENARIOS = [
     }),
   },
   {
-    id: 'disk-no-inode', title: '空き容量があるのにファイルを作れない', difficulty: 'hard', genre: 'storage', target: '7〜15 分',
+    id: 'disk-no-inode', title: '空き容量があるのにファイルを作れない', difficulty: 'hard', genre: 'storage',
     build: stub({
       symptom: '「No space left on device」でアップロードが失敗しています。しかし df -h では空き容量が 60% 以上あります。',
       hints: ['「容量」以外に、ファイルシステムが使い切るものはありますか。', 'df には別の観点を見るオプションがあります。', '小さなファイルが大量にあるディレクトリを探しましょう。'],
@@ -227,7 +227,7 @@ const SCENARIOS = [
     }),
   },
   {
-    id: 'disk-deleted', title: 'ログを消したのに容量が戻らない', difficulty: 'hard', genre: 'storage', target: '7〜15 分',
+    id: 'disk-deleted', title: 'ログを消したのに容量が戻らない', difficulty: 'hard', genre: 'storage',
     build: stub({
       symptom: 'ディスク使用率 95% のアラートを受け、古いログを削除しました。しかし使用率が下がりません。',
       hints: ['削除したファイルを、まだ開いているプロセスはありませんか。', 'lsof には削除済みのファイルを探すオプションがあります。', 'プロセスにファイルを閉じさせる方法を考えましょう。'],
@@ -235,7 +235,7 @@ const SCENARIOS = [
     }),
   },
   {
-    id: 'intermittent-502', title: '502 が断続的に返る', difficulty: 'hard', genre: 'log', target: '7〜15 分',
+    id: 'intermittent-502', title: '502 が断続的に返る', difficulty: 'hard', genre: 'log',
     build: stub({
       symptom: 'ロードバランサー配下の web-01 で、数分おきに 502 Bad Gateway が返っています。常に起きるわけではありません。',
       hints: ['502 が出た時刻を、nginx のログから集めましょう。', '同じ時刻にアプリ側で何が起きていますか。', 'アプリのプロセスの起動時刻を見ましょう。'],
@@ -719,7 +719,6 @@ function renderTicketTab(ss, sc) {
           ${chip(icon(GENRE_ICON[sc.genre], 'sm'), esc(GENRES[sc.genre]), '分類')}
           ${chip(icon('server', 'sm'), `<span class="mono">${esc(sc.host)}</span>`, '対象ホスト')}
           ${chip(icon('hash', 'sm'), `<span class="mono">${ss.seed}</span>`, 'seed')}
-          ${chip(icon('clock', 'sm'), esc(sc.target), '目安時間')}
         </div>
         <div class="symptom">${esc(ss.ticket.symptom)}</div>
       </div>
