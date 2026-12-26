@@ -86,7 +86,7 @@ host: web-01                  # 対象ホスト。VM のホスト名にする
 received_minutes: 12          # 受付からの時間（架空の固定値。PRD 4 章）
 difficulty: easy              # easy | medium | hard
 genre: service                # log | process | service | storage | network
-target_minutes: [1, 3]        # 目安時間
+target_minutes: [1, 3]        # 目安時間。難易度を揃える基準で、画面には出さない
 
 params:                       # seed で決める値。テンプレートとスクリプトから参照する
   port: { choice: [8080, 3000, 5000, 8888] }

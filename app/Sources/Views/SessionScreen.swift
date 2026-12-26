@@ -204,16 +204,10 @@ struct TicketDetail<Footer: View>: View {
                     Label(g.name, systemImage: g.symbol)
                 }
                 Label(t.host, systemImage: "server.rack").monospaced()
-                Label(targetLabel(t.targetMinutes), systemImage: "clock")
-                    .accessibilityLabel("目安時間 \(targetLabel(t.targetMinutes))")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
         }
-    }
-
-    private func targetLabel(_ m: [Int]) -> String {
-        m.count == 2 ? "\(m[0])〜\(m[1])分" : ""
     }
 }
 
