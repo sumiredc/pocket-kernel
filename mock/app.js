@@ -539,7 +539,7 @@ function renderRows() {
         </span>
         <span class="trow-side">
           ${statusIcon(st)}
-          <span class="trow-side-b">${diffBars(s.difficulty)}<span title="受付から">${receivedLabel(s.received)}</span></span>
+          <span class="trow-side-b">${diffBars(s.difficulty)}</span>
         </span>
       </button>`;
   }).join('');
