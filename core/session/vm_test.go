@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -188,5 +190,34 @@ func TestSnapshotRetriesOnceWhenBlocked(t *testing.T) {
 	}
 	if attempts != 2 {
 		t.Fatalf("試した回数 = %d、2 回のはず", attempts)
+	}
+}
+
+// TestRestoreMakesNoImageFile は、復元がメモリの中身を一時ファイルに書き出さないことを確かめる。
+// go-linux は作った一時ファイルの名前をすぐ消して開いたままにするので、名前の無い大きなファイルを探す。
+func TestRestoreMakesNoImageFile(t *testing.T) {
+	v := boot(t)
+	snap, err := v.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Close()
+	before, had := os.LookupEnv("TMPDIR")
+	r, err := Restore(snap, testConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if after, has := os.LookupEnv("TMPDIR"); after != before || has != had {
+		t.Fatalf("TMPDIR が復元の前後で違う: %q（%v）→ %q（%v）", before, had, after, has)
+	}
+	for fd := range 1024 {
+		var st syscall.Stat_t
+		if syscall.Fstat(fd, &st) != nil { // 開いていない番号
+			continue
+		}
+		if st.Mode&syscall.S_IFMT == syscall.S_IFREG && st.Nlink == 0 && st.Size >= testMemory {
+			t.Fatalf("復元が %d バイトの一時ファイルを作った", st.Size)
+		}
 	}
 }

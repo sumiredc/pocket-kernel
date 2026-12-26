@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -109,11 +110,35 @@ func Boot(ctx context.Context, cfg Config) (*VM, error) {
 
 // Restore はスナップショットから VM を起動する。前の VM は呼び出し元が先に閉じておく（VM は同時に 1 台）。
 func Restore(snap *linux.Snapshot, cfg Config) (*VM, error) {
-	m, err := linux.Restore(snap, machineConfig(cfg))
+	m, err := restoreInMemory(snap, machineConfig(cfg))
 	if err != nil {
 		return nil, fmt.Errorf("session: 復元できない: %w", err)
 	}
 	return newVM(cfg, m), nil
+}
+
+// tmpdirMu は、restoreInMemory が TMPDIR を差し替えている間、ほかの復元を待たせる。
+var tmpdirMu sync.Mutex
+
+// restoreInMemory は、メモリの中身を一時ファイルに書き出させずに復元する。
+// go-linux は最初の復元で、何台もの VM が共有できるようにメモリの中身を一時ファイルに書く。VM が 1 台だけの
+// ここでは得が無く、最初のリセットだけが遅くなる（docs/measurements.md）。止める設定が go-linux に無いので、
+// 復元の間だけ一時ファイルを作れない場所を TMPDIR に入れ、go-linux がメモリへ直接コピーするほうを選ばせる。
+func restoreInMemory(snap *linux.Snapshot, cfg linux.Config) (*linux.Machine, error) {
+	tmpdirMu.Lock()
+	defer tmpdirMu.Unlock()
+	old, had := os.LookupEnv("TMPDIR")
+	if err := os.Setenv("TMPDIR", os.DevNull); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if had {
+			os.Setenv("TMPDIR", old)
+		} else {
+			os.Unsetenv("TMPDIR")
+		}
+	}()
+	return linux.Restore(snap, cfg)
 }
 
 // Snapshot は今の VM を保存する。対話シェルを起動する前に取る（docs/design.md 4 章）。
