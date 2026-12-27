@@ -21,6 +21,12 @@ if xcrun simctl spawn "$udid" launchctl list | grep -q 'com\.apple\.apsd$'; then
   echo "::warning::シミュレータの apsd を止められなかった"
 fi
 
+# Mac の Spotlight の索引作りを止める。テストの間も mds と mds_stores がディスクを読み書きし続け、アプリの読み込みを待たせる。
+# 使い捨ての CI の Mac だけで行う。手元で動かしたときに、その Mac の設定を変えないため
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  sudo -n mdutil -a -i off > /dev/null || echo "::warning::Spotlight の索引作りを止められなかった"
+fi
+
 # load average は使わない。ディスクを待つプロセスも数えるので、CPU が空いていても数百のまま下がらない
 start=$SECONDS
 ok=0
