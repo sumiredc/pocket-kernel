@@ -8,15 +8,14 @@ final class RealCore: CoreService, @unchecked Sendable {
     private let core: MobileCore
     private let decoder = JSONDecoder()
 
-    /// 同梱イメージとチケットを読む。時間がかかるのでメインスレッドから呼ばない。
-    init() throws {
+    /// 同梱イメージとチケット、deliveredDir に取り込んだチケットを読む。時間がかかるのでメインスレッドから呼ばない。
+    init(deliveredDir: URL, build: Int) throws {
         let bundle = Bundle.main
         guard let image = bundle.path(forResource: "base", ofType: "img"),
               let tickets = bundle.resourceURL?.appendingPathComponent("Tickets").path
         else { throw CoreError("base.img か Tickets/ が同梱されていない") }
         var err: NSError?
-        // 配信の取り込みはまだつないでいない（docs/design.md 11 章）。保存先を渡さなければ、同梱のチケットだけを使う
-        guard let core = MobileNewCore(image, tickets, "", 0, &err) else {
+        guard let core = MobileNewCore(image, tickets, deliveredDir.path, build, &err) else {
             throw CoreError(err?.localizedDescription ?? "Core を作れない")
         }
         self.core = core
@@ -26,12 +25,12 @@ final class RealCore: CoreService, @unchecked Sendable {
         try decode(call { core.listTicketsJSON($0) })
     }
 
-    func preview(ticketID: String, seed: Int64) throws -> SessionView {
-        try decode(call { core.previewJSON(ticketID, seed: seed, revision: 0, error: $0) })
+    func preview(ticket: TicketRef, seed: Int64) throws -> SessionView {
+        try decode(call { core.previewJSON(ticket.id, seed: seed, revision: ticket.revision, error: $0) })
     }
 
-    func start(ticketID: String, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
-        try decode(call { core.start(ticketID, seed: seed, revision: 0, rows: rows, cols: cols, out_: OutputAdapter(events), error: $0) })
+    func start(ticket: TicketRef, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
+        try decode(call { core.start(ticket.id, seed: seed, revision: ticket.revision, rows: rows, cols: cols, out_: OutputAdapter(events), error: $0) })
     }
 
     func session() throws -> SessionView {
@@ -58,6 +57,21 @@ final class RealCore: CoreService, @unchecked Sendable {
 
     func review() throws -> Review {
         try decode(call { core.review($0) })
+    }
+
+    func hasTicket(_ ticket: TicketRef) -> Bool { core.hasTicket(ticket.id, revision: ticket.revision) }
+
+    var acceptsUpdates: Bool { core.acceptsUpdates() }
+
+    func planUpdate(index: Data) throws -> [NeededFile] {
+        try decode(call { core.planUpdate(index, error: $0) })
+    }
+
+    func addTicket(sha256: String, data: Data) throws { try wrap { try core.addTicket(sha256, data: data) } }
+
+    func applyUpdate(keep: [TicketRef]) throws {
+        let json = String(decoding: try JSONEncoder().encode(keep), as: UTF8.self)
+        try wrap { try core.applyUpdate(json) }
     }
 
     private func call(_ f: (NSErrorPointer) -> String) throws -> String {

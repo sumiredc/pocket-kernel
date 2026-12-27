@@ -32,7 +32,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(core.calls, ["start INC-2041 100"])
         XCTAssertEqual(model.status(of: a.id), .active)
         XCTAssertTrue(model.isSessionPresented)
-        XCTAssertEqual(readState(url)?.active, .init(ticket: a.id, seed: 100))
+        XCTAssertEqual(readState(url)?.active, .init(ticket: a.id, seed: 100, revision: 1))
         XCTAssertEqual(model.session?.activity, [.filed(reporter: a.reporter, source: a.source, receivedMinutes: a.receivedMinutes), .started])
     }
 
@@ -91,7 +91,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(outcome, .started)
         XCTAssertEqual(core.calls, ["start INC-2041 100"], "開いたときの seed で起動する")
         XCTAssertNil(model.preview, "起動したら起動前の画面は捨てる")
-        XCTAssertEqual(readState(url)?.active, .init(ticket: a.id, seed: 100))
+        XCTAssertEqual(readState(url)?.active, .init(ticket: a.id, seed: 100, revision: 1))
     }
 
     func testClosingPreviewDropsItAndReopeningChangesSeed() async {

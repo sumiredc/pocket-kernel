@@ -35,6 +35,17 @@ enum LaunchOptions {
         return support.appendingPathComponent("state.json")
     }
 
+    /// 配信で取り込んだチケットの置き場所（docs/design.md 11.3）。保存ファイルと同じ場所に置く
+    static var deliveredDir: URL { stateURL.deletingLastPathComponent().appendingPathComponent("Delivered", isDirectory: true) }
+
+    static let deliveryBase = URL(string: "https://pocket-kernel.sumire.pink/v1/")!
+
+    /// 整数のビルド番号。計測用の「<ビルド番号>.<MB>」は整数の部分を使う（docs/design.md 11.4）
+    static var build: Int {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return Int(v.prefix { $0 != "." }) ?? 0
+    }
+
     static var measure: Bool {
         #if MEASURE
         // TestFlight で入れたアプリには起動引数を渡せないため（docs/measurements.md）

@@ -4,6 +4,7 @@ import SwiftUI
 /// 製品の画面の根。コアを作り、一覧と対応画面を出す。
 struct RootView: View {
     @Bindable var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
 
     /// アプリに 1 つだけ作る（PocketKernelApp が持つ）
     @MainActor
@@ -14,7 +15,10 @@ struct RootView: View {
             view.onInput = { [weak box] data in box?.model?.write(data) }
             view.onResize = { [weak box] rows, cols in box?.model?.resize(rows: rows, cols: cols) }
             return view
-        }, availableStorage: { LaunchOptions.availableStorage() })
+        }, availableStorage: { LaunchOptions.availableStorage() }, delivery: TicketDelivery(
+            fetcher: URLSessionFetcher(base: LaunchOptions.deliveryBase),
+            log: DeliveryLog(url: LaunchOptions.deliveredDir.appendingPathComponent("last-update.json"), build: LaunchOptions.build)
+        ))
         box.model = model
         return model
     }
@@ -81,6 +85,9 @@ struct RootView: View {
             }
         }
         .task { await loadCore() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.updateTickets() } }
+        }
     }
 
     private var resultUnavailableShown: Binding<Bool> {
@@ -108,8 +115,17 @@ struct RootView: View {
 
     private func loadCore() async {
         do {
-            let core = try await Task.detached(priority: .userInitiated) { try RealCore() }.value
+            let core = try await Task.detached(priority: .userInitiated) {
+                var dir = LaunchOptions.deliveredDir
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                // 取り直せるので、バックアップに入れない
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? dir.setResourceValues(values)
+                return try RealCore(deliveredDir: dir, build: LaunchOptions.build)
+            }.value
             await model.attach(core: core)
+            await model.updateTickets()
         } catch {
             model.failLoad(error.localizedDescription)
         }

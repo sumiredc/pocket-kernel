@@ -115,6 +115,10 @@ func (c *Core) HasTicket(ticketID string, revision int) bool {
 	return ok
 }
 
+// AcceptsUpdates は、配信の一覧を受け取れるかを返す。公開鍵を埋め込んでいないアプリはどの一覧も受け取れないので、
+// Swift はこれが false なら通信しない。
+func (c *Core) AcceptsUpdates() bool { return c.tickets.AcceptsUpdates() }
+
 // PlanUpdate は、配信の一覧（index.json の中身）の署名と新しさを確かめ、取りに行くファイルを
 // [{"sha256": "…", "size": 123}] の JSON で返す。PlanUpdate・AddTicket・ApplyUpdate は対応中でも呼べる。
 // 起動や採点を待たせないよう、それらとは別の直列のキューから、この順に呼ぶ（docs/design.md 11.7）。

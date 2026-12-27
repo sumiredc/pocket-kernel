@@ -24,15 +24,15 @@ final class StateTests: XCTestCase {
         let url = tempStateURL()
         writeState(SavedState(interrupted: .init(ticket: "INC-2041", seed: 7)), to: url)
         let store = StateStore(url: url)
-        store.started(ticket: "INC-2041", seed: 7)
-        XCTAssertEqual(readState(url), SavedState(active: .init(ticket: "INC-2041", seed: 7)))
+        store.started(ticket: .init(id: "INC-2041", revision: 1), seed: 7)
+        XCTAssertEqual(readState(url), SavedState(active: .init(ticket: "INC-2041", seed: 7, revision: 1)))
     }
 
     func testStartedKeepsOtherInterrupted() {
         let url = tempStateURL()
         writeState(SavedState(interrupted: .init(ticket: "INC-2041", seed: 7)), to: url)
         let store = StateStore(url: url)
-        store.started(ticket: "INC-2087", seed: 9)
+        store.started(ticket: .init(id: "INC-2087", revision: 1), seed: 9)
         XCTAssertEqual(readState(url)?.interrupted, .init(ticket: "INC-2041", seed: 7))
     }
 

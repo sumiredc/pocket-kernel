@@ -438,6 +438,19 @@ func TestDisabledWithoutDir(t *testing.T) {
 	}
 }
 
+// 保存先と公開鍵の両方が無ければ、アプリに通信させない
+func TestAcceptsUpdates(t *testing.T) {
+	for _, c := range []struct {
+		dir  string
+		keys []int
+		want bool
+	}{{t.TempDir(), []int{1}, true}, {"", []int{1}, false}, {t.TempDir(), nil, false}} {
+		if got := NewStore(c.dir, 20, testKeys(c.keys...), nil).AcceptsUpdates(); got != c.want {
+			t.Errorf("保存先 %q・鍵 %v: %v", c.dir, c.keys, got)
+		}
+	}
+}
+
 // 取り込みの間に読んでも壊れない（-race で回す）
 func TestReadDuringUpdate(t *testing.T) {
 	st := NewStore(t.TempDir(), 20, testKeys(1), []*ticket.Ticket{bundledTicket(t, "TST-1", 1)})
