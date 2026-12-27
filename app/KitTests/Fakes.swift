@@ -36,6 +36,7 @@ final class FakeCore: CoreService, @unchecked Sendable {
     func preview(ticket: TicketRef, seed: Int64) throws -> SessionView {
         lock.withLock { _previews.append(text(ticket, seed)) }
         if let previewError { throw previewError }
+        try requireTicket(ticket)
         duringPreview?()
         return Fixtures.view(ticket.id, seed: seed)
     }
@@ -72,7 +73,13 @@ final class FakeCore: CoreService, @unchecked Sendable {
         applied.append(Set(keep))
         duringApply?()
         if let applyError { throw applyError }
+        // 本物と同じく、keep に無い古い版は消える
+        kept = Set(keep.filter(hasTicket))
         if let ticketsAfterApply { tickets = ticketsAfterApply }
+    }
+
+    private func requireTicket(_ t: TicketRef) throws {
+        guard hasTicket(t) else { throw CoreError("チケット \(t.id)（版 \(t.revision)）が無い") }
     }
 
     func start(ticket: TicketRef, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
@@ -88,6 +95,7 @@ final class FakeCore: CoreService, @unchecked Sendable {
         lock.withLock { _lastEvents = events }
         duringStart?(events)
         if let startError { throw startError }
+        try requireTicket(ticket)
         return Fixtures.view(ticketID, seed: seed)
     }
 
@@ -167,7 +175,12 @@ final class FakeCore: CoreService, @unchecked Sendable {
         reports = 0
     }
 
-    func discard() throws { record("discard") }
+    var duringDiscard: (() -> Void)?
+
+    func discard() throws {
+        record("discard")
+        duringDiscard?()
+    }
 }
 
 /// コアのキューの中から、メインスレッドで f を動かし始め、少し待つ。

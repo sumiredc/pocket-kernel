@@ -144,6 +144,8 @@ public final class AppModel {
     /// 配信からの取り込み。nil なら取り込まない
     @ObservationIgnored private let delivery: TicketDelivery?
     @ObservationIgnored private var updating = false
+    /// 取り込みの途中でもう一度呼ばれた。裏に回って通信が切れた後に前面へ戻った、など
+    @ObservationIgnored private var updateAgain = false
     /// 一覧の切り替えの途中。この間に開いたり始めたりすると、消した版を指しうるので、終わりを待つ
     @ObservationIgnored private var applying: Task<Bool, Never>?
     /// 開く・始める途中のチケットの版。preview や session に入る前に、取り込みで消されないようにする
@@ -192,9 +194,22 @@ public final class AppModel {
     /// 新しいチケットがあれば取り込む。起動した後と、アプリが前面に戻ったときに呼ぶ。
     /// 失敗しても知らせず、手元のチケットのまま続ける。次に呼ばれたときにやり直す
     public func updateTickets() async {
-        guard let core, let delivery, load == .ready, !updating, core.acceptsUpdates, delivery.log.isDue else { return }
+        guard let core, let delivery, load == .ready, core.acceptsUpdates else { return }
+        guard !updating else {
+            updateAgain = true
+            return
+        }
         updating = true
         defer { updating = false }
+        repeat {
+            updateAgain = false
+            guard delivery.log.isDue else { return }
+            await update(core, delivery)
+            // 途中で呼ばれていたら、失敗した分をやり直す。成功していれば isDue が止める
+        } while updateAgain
+    }
+
+    private func update(_ core: CoreService, _ delivery: TicketDelivery) async {
         var complete = true
         do {
             let index = try await delivery.fetcher.fetch("index.json", limit: TicketDelivery.indexLimit)
@@ -326,6 +341,8 @@ public final class AppModel {
         if !allowLowStorage, storageIsLow { return .confirmLowStorage }
         operating = true
         defer { operating = false }
+        opening = p.ticket.ref
+        defer { opening = nil }
         await discardCurrent()
         return await start(p.ticket, seed: p.seed, keepPreviewOnFailure: true)
     }

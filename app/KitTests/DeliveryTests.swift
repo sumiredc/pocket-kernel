@@ -8,13 +8,19 @@ final class FakeServer: TicketFetching, @unchecked Sendable {
     var files: [String: Data] = ["index.json": Data("index".utf8)]
     /// 返す前に待つ。取り込みの途中の操作を作るため
     var before: (@Sendable (String) async -> Void)?
+    /// はじめのこの回数だけ、通信が切れたことにする
+    var failures = 0
 
     var requests: [String] { lock.withLock { _requests } }
 
     func fetch(_ path: String, limit: Int) async throws -> Data {
         lock.withLock { _requests.append(path) }
         await before?(path)
-        guard let data = files[path], data.count <= limit else { throw URLError(.notConnectedToInternet) }
+        let fails = lock.withLock { () -> Bool in
+            defer { failures = max(0, failures - 1) }
+            return failures > 0
+        }
+        guard !fails, let data = files[path], data.count <= limit else { throw URLError(.notConnectedToInternet) }
         return data
     }
 }
@@ -207,6 +213,60 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(core.applied, [[a.ref]])
     }
 
+    func testPreviewedRevisionStartsAfterReplacement() async {
+        let model = await makeModel()
+        await model.select(a)
+        core.ticketsAfterApply = [ticket(a, revision: 2)]
+        await model.updateTickets()
+        let outcome = await model.startPreview()
+        XCTAssertEqual(outcome, .started)
+        XCTAssertEqual(core.calls, ["start INC-2041 100"], "読んでいた版で始まる")
+    }
+
+    func testClosingPreviewWhileDiscardingKeepsRevision() async {
+        let model = await makeModel { $0.tickets = [self.a, self.b] }
+        await model.open(a)
+        await model.select(b)
+        core.ticketsAfterApply = [a, ticket(b, revision: 2)]
+        core.duringDiscard = { [core] in
+            core?.duringDiscard = nil
+            onMainDuringCoreCall {
+                model.isSessionPresented = false
+                await model.updateTickets()
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        let outcome = await model.discardAndStartPreview()
+        XCTAssertEqual(outcome, .started)
+        XCTAssertEqual(core.calls.last, "start INC-2087 100")
+    }
+
+    func testInterruptedRevisionSurvivesReplacementAndRelaunch() async {
+        var model = await makeModel()
+        await model.open(a)
+        core.ticketsAfterApply = [ticket(a, revision: 2)]
+        await model.updateTickets()
+        model = await launch() // 強制終了の後の起動
+        XCTAssertEqual(model.tickets.map(\.revision), [2])
+        let outcome = await model.restartInterrupted()
+        XCTAssertEqual(outcome, .started)
+        XCTAssertEqual(core.calls, ["start INC-2041 100", "start INC-2041 100"], "始めたときの版で再開する")
+    }
+
+    func testRetriesWhenCalledDuringFailedUpdate() async {
+        let model = await makeModel()
+        publishB()
+        // 裏に回って通信が切れ、前面に戻った
+        server.failures = 1
+        server.before = { [server] _ in
+            server?.before = nil
+            await model.updateTickets()
+        }
+        await model.updateTickets()
+        XCTAssertEqual(server.requests, ["index.json", "index.json", "tickets/bb.json"])
+        XCTAssertEqual(model.tickets.map(\.id), [a.id, b.id])
+    }
+
     func testSelectDuringApplyOpensNewRevision() async {
         let model = await makeModel()
         let a2 = ticket(a, revision: 2)
@@ -305,22 +365,27 @@ final class DeliveryTests: XCTestCase {
 final class URLSessionFetcherTests: XCTestCase {
     override func tearDown() { StubProtocol.handler = nil }
 
-    func fetcher() -> URLSessionFetcher {
-        let c = URLSessionConfiguration.ephemeral
+    func fetcher(_ c: URLSessionConfiguration = .ephemeral) -> URLSessionFetcher {
         c.protocolClasses = [StubProtocol.self]
         return URLSessionFetcher(base: URL(string: "https://example.invalid/v1/")!, configuration: c)
     }
 
-    func testFetchesRelativeToBaseWithoutCookies() async throws {
+    // 差し替えた通信では Cookie の送受信が起きないので、設定で確かめる
+    func testKeepsNoCookiesOrCache() {
+        let c = URLSessionConfiguration.ephemeral
+        _ = fetcher(c)
+        XCTAssertNil(c.httpCookieStorage)
+        XCTAssertFalse(c.httpShouldSetCookies)
+        XCTAssertNil(c.urlCache)
+    }
+
+    func testFetchesRelativeToBase() async throws {
         nonisolated(unsafe) var seen: URLRequest?
-        StubProtocol.handler = { seen = $0; return (200, ["Set-Cookie": "id=1"], Data("abc".utf8)) }
-        let f = fetcher()
-        let data = try await f.fetch("tickets/aa.json", limit: 3)
+        StubProtocol.handler = { seen = $0; return (200, [:], Data("abc".utf8)) }
+        let data = try await fetcher().fetch("tickets/aa.json", limit: 3)
         XCTAssertEqual(data, Data("abc".utf8), "上限ちょうどは受け取る")
         XCTAssertEqual(seen?.url?.absoluteString, "https://example.invalid/v1/tickets/aa.json")
         XCTAssertEqual(seen?.allowsConstrainedNetworkAccess, false)
-        _ = try await f.fetch("index.json", limit: 3)
-        XCTAssertNil(seen?.value(forHTTPHeaderField: "Cookie"))
     }
 
     func testRejectsTooLargeWithAndWithoutLength() async {
