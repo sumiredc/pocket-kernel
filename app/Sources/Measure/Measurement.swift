@@ -47,7 +47,7 @@ final class Measurement {
 
         var err: NSError?
         let newCoreStart = DispatchTime.now()
-        guard let core = MobileNewCore(image, tickets, &err) else {
+        guard let core = MobileNewCore(image, tickets, "", 0, &err) else {
             emit("error: NewCore: \(err?.localizedDescription ?? "?")")
             return
         }
@@ -62,7 +62,7 @@ final class Measurement {
                     let out = TerminalBuffer()
                     step = "\(id) seed=\(seed) Start"
                     var t = DispatchTime.now()
-                    let view = try json(try call { core.start(id, seed: seed, rows: 24, cols: 80, out_: out, error: $0) })
+                    let view = try json(try call { core.start(id, seed: seed, revision: 0, rows: 24, cols: 80, out_: out, error: $0) })
                     start.append(elapsed(since: t))
 
                     if !memTotalShown {

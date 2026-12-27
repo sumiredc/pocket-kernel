@@ -30,9 +30,11 @@ type Ticket struct {
 	Difficulty      string `yaml:"difficulty"`
 	Genre           string `yaml:"genre"`
 	TargetMinutes   [2]int `yaml:"-"`
+	Revision        int    `yaml:"-"` // 版。中身を変えたら上げる（docs/design.md 11.1）。書かなければ 1
 	// TargetRaw は読み込みのためだけの値。長さを確かめて TargetMinutes に移すので、こちらは使わない。
 	// YAML のライブラリは非公開のフィールドを埋められないため公開にしている。
 	TargetRaw    []int      `yaml:"target_minutes"`
+	RevisionRaw  *int       `yaml:"revision"`
 	Params       Params     `yaml:"params"`
 	Symptom      string     `yaml:"symptom"`
 	Causes       []Cause    `yaml:"causes"`
@@ -178,34 +180,57 @@ var (
 
 // Load は 1 件分のディレクトリを読み、形を確かめる。
 func Load(dir string) (*Ticket, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "ticket.yaml"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%s: %w", dir, errNoTicketFiles)
-	}
-	if err != nil {
-		return nil, err
-	}
-	var t Ticket
-	if err := checkScalars(data); err != nil {
-		return nil, fmt.Errorf("%s/ticket.yaml: %w", dir, err)
-	}
-	if err := yaml.UnmarshalWithOptions(data, &t, yaml.DisallowUnknownField()); err != nil {
-		return nil, fmt.Errorf("%s/ticket.yaml: %w", dir, err)
-	}
-	if len(t.TargetRaw) != 2 {
-		return nil, fmt.Errorf("%s/ticket.yaml: target_minutes は [最小, 最大] で書く", dir)
-	}
-	t.TargetMinutes = [2]int{t.TargetRaw[0], t.TargetRaw[1]}
-	t.Dir = dir
-	for name, dst := range map[string]*string{"setup.sh": &t.Scripts.Setup, "verify.sh": &t.Scripts.Verify, "fix.sh": &t.Scripts.Fix} {
+	files := map[string]string{}
+	for _, name := range []string{"ticket.yaml", "setup.sh", "verify.sh", "fix.sh"} {
 		b, err := os.ReadFile(filepath.Join(dir, name))
+		if name == "ticket.yaml" && errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%s: %w", dir, errNoTicketFiles)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", dir, err)
 		}
-		*dst = string(b)
+		files[name] = string(b)
 	}
-	if err := t.validate(filepath.Base(dir)); err != nil {
-		return nil, fmt.Errorf("%s: %w", dir, err)
+	t, err := parseFiles(dir, filepath.Base(dir), files)
+	if err != nil {
+		return nil, err
+	}
+	t.Dir = dir
+	return t, nil
+}
+
+// FromFiles は、配信で受け取った 1 件分のファイル（名前と中身）を、Load と同じ検査で読む。
+// アプリが使わない fix.sh だけは、無くてもよい（docs/design.md 11.2）。
+func FromFiles(id string, files map[string]string) (*Ticket, error) {
+	for _, name := range []string{"ticket.yaml", "setup.sh", "verify.sh"} {
+		if _, ok := files[name]; !ok {
+			return nil, fmt.Errorf("%s: %s が無い", id, name)
+		}
+	}
+	return parseFiles(id, id, files)
+}
+
+// parseFiles は、ファイルの中身から Ticket を作って確かめる。label はエラーに出す場所。
+func parseFiles(label, id string, files map[string]string) (*Ticket, error) {
+	data := []byte(files["ticket.yaml"])
+	var t Ticket
+	if err := checkScalars(data); err != nil {
+		return nil, fmt.Errorf("%s/ticket.yaml: %w", label, err)
+	}
+	if err := yaml.UnmarshalWithOptions(data, &t, yaml.DisallowUnknownField()); err != nil {
+		return nil, fmt.Errorf("%s/ticket.yaml: %w", label, err)
+	}
+	if len(t.TargetRaw) != 2 {
+		return nil, fmt.Errorf("%s/ticket.yaml: target_minutes は [最小, 最大] で書く", label)
+	}
+	t.TargetMinutes = [2]int{t.TargetRaw[0], t.TargetRaw[1]}
+	t.Revision = 1
+	if t.RevisionRaw != nil {
+		t.Revision = *t.RevisionRaw
+	}
+	t.Scripts = Scripts{Setup: files["setup.sh"], Verify: files["verify.sh"], Fix: files["fix.sh"]}
+	if err := t.validate(id); err != nil {
+		return nil, fmt.Errorf("%s: %w", label, err)
 	}
 	return &t, nil
 }
@@ -244,6 +269,9 @@ func (t *Ticket) validate(dirName string) error {
 		fail("id %q は INC-2041 のような形にする", t.ID)
 	case t.ID != dirName:
 		fail("id %q がディレクトリ名 %q と違う", t.ID, dirName)
+	}
+	if t.Revision < 1 {
+		fail("revision %d は 1 以上にする", t.Revision)
 	}
 	if t.Title == "" {
 		fail("title が無い")

@@ -330,12 +330,12 @@ func TestSessionViewHasNoAnswer(t *testing.T) {
 func sessionViewHasNoAnswer(t *testing.T, inst *ticket.Instance) {
 	acquireVM(t)
 	// Core は VM を 1 台しか動かさないので、並列に動かすテストごとに作る
-	core, err := mobile.NewCore(imagePath(), ticketsDir())
+	core, err := mobile.NewCore(imagePath(), ticketsDir(), "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer core.Discard()
-	view, err := core.Start(inst.Ticket.ID, inst.Seed, 24, 80, discard{})
+	view, err := core.Start(inst.Ticket.ID, inst.Seed, 0, 24, 80, discard{})
 	if err != nil {
 		t.Fatal(err)
 	}
