@@ -157,6 +157,8 @@ schemes:
         PocketKernel: all
     test:
       config: Debug
+      # 既定の録画をやめ、画面の静止画だけを残す。録画は全部のテストで動き、CI の遅い Mac で CPU とディスクを使い続けるため
+      preferredScreenCaptureFormat: screenshots
       targets:
         - PocketKernelKitTests
         - PocketKernelUITests
