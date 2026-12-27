@@ -88,9 +88,17 @@ final class AppDriver {
         return XCTWaiter().wait(for: [e], timeout: timeout) == .completed
     }
 
+    /// アプリが長く止まった直後だと、「戻る」のタップが届いても画面が移らないことがある（CI で見た）。
+    /// 一覧が出なければ 1 回だけ押し直し、アプリの不具合を隠さないようログに残す
     func backToList() {
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["チケット"].waitForExistence(timeout: 10))
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        let list = app.navigationBars["チケット"]
+        back.tap()
+        if !list.waitForExistence(timeout: 10) {
+            print("PK-UITEST-RETAP: 「戻る」を押しても一覧に戻らないので、押し直した")
+            back.tap()
+        }
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "「戻る」を押しても一覧に戻らない")
     }
 
     /// リセットを確認して押し、終わるまで待つ（PRD UC-4）。「リセットしました」の知らせは 1.5 秒で消えるので待たない。

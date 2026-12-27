@@ -38,6 +38,9 @@ limit() {
 case "$cmd" in
 record)
   trap 'exit 0' INT TERM
+  stalled=0 # メインスレッドが止まっている記録が続いた回数
+  stacks=0  # 残したスタックの数
+  max_stacks=5
   # 呼び出した手順のシェルが無くなったら終わる。キャンセルや時間切れでは、手順の後の kill まで届かないため
   while kill -0 "$PPID" 2>/dev/null; do
     {
@@ -47,11 +50,20 @@ record)
       echo "--- app threads"
       # UI テストはテストごとにアプリを起動し直すので、pid は毎回引き直す
       pid=$(pgrep -n -f 'PocketKernel\.app/PocketKernel( |$)' || true)
-      if [ -n "$pid" ]; then ps -M -p "$pid" 2>&1; else echo "(アプリは動いていない)"; fi
+      threads=
+      if [ -n "$pid" ]; then threads=$(ps -M -p "$pid" 2>&1); echo "$threads"; else echo "(アプリは動いていない)"; fi
       echo "--- top"
       # 1 回目の %CPU は正しくないので、2 回目だけを残す
       top -l 2 -s 1 -o cpu -n 12 -stats pid,command,cpu,time,mem 2>&1 | awk '/^Processes:/ { n++ } n == 2'
     } >> "$dir/samples.log"
+    # 2 行目がメインスレッド。割り込めない待ち（U）が 2 回続いたら、止まっている間にスタックを残す。
+    # 止まるたびに 1 つ。sample は調べる間アプリを何度も止めるので、続いているときは取り直さない
+    if [ "$(awk 'NR == 2 { print substr($5, 1, 1) }' <<< "$threads")" = U ]; then stalled=$((stalled + 1)); else stalled=0; fi
+    if [ "$stalled" -eq 2 ] && [ "$stacks" -lt "$max_stacks" ]; then
+      stacks=$((stacks + 1))
+      echo "$(date +%s) メインスレッドが止まっている。スタック: main-stall-$stacks.txt" >> "$dir/collected.txt"
+      limit 30 sample "$pid" 1 -mayDie -file "$dir/main-stall-$stacks.txt" > /dev/null 2>&1
+    fi
     sleep 4
   done
   ;;
