@@ -28,14 +28,56 @@ final class FakeCore: CoreService, @unchecked Sendable {
     private var _previews: [String] = []
     var previews: [String] { lock.withLock { _previews } }
 
-    func preview(ticketID: String, seed: Int64) throws -> SessionView {
-        lock.withLock { _previews.append("\(ticketID) \(seed)") }
-        if let previewError { throw previewError }
-        return Fixtures.view(ticketID, seed: seed)
+    /// 版は 1 でないときだけ記録に出す
+    private func text(_ t: TicketRef, _ seed: Int64) -> String {
+        "\(t.id) \(seed)" + (t.revision == 1 ? "" : " r\(t.revision)")
     }
 
-    func start(ticketID: String, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
-        record("start \(ticketID) \(seed)")
+    func preview(ticket: TicketRef, seed: Int64) throws -> SessionView {
+        lock.withLock { _previews.append(text(ticket, seed)) }
+        if let previewError { throw previewError }
+        duringPreview?()
+        return Fixtures.view(ticket.id, seed: seed)
+    }
+
+    // 配信の取り込み。plan が返すファイルと、反映した後の一覧を、テストが決める
+    var duringPreview: (() -> Void)?
+    var acceptsUpdates = true
+    /// 一覧に無くても始められる版
+    var kept: Set<TicketRef> = []
+    var plan: [NeededFile] = []
+    var planError: Error?
+    var badFiles: Set<String> = []
+    var applyError: Error?
+    var ticketsAfterApply: [TicketSummary]?
+    var duringApply: (() -> Void)?
+    private(set) var plannedIndexes: [Data] = []
+    private(set) var added: [String: Data] = [:]
+    private(set) var applied: [Set<TicketRef>] = []
+
+    func hasTicket(_ ticket: TicketRef) -> Bool { kept.contains(ticket) || tickets.contains { $0.ref == ticket } }
+
+    func planUpdate(index: Data) throws -> [NeededFile] {
+        plannedIndexes.append(index)
+        if let planError { throw planError }
+        return plan
+    }
+
+    func addTicket(sha256: String, data: Data) throws {
+        if badFiles.contains(sha256) { throw CoreError("SHA-256 が違う") }
+        added[sha256] = data
+    }
+
+    func applyUpdate(keep: [TicketRef]) throws {
+        applied.append(Set(keep))
+        duringApply?()
+        if let applyError { throw applyError }
+        if let ticketsAfterApply { tickets = ticketsAfterApply }
+    }
+
+    func start(ticket: TicketRef, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
+        let ticketID = ticket.id
+        record("start \(text(ticket, seed))")
         lock.withLock {
             currentTicket = ticketID
             currentSeed = seed

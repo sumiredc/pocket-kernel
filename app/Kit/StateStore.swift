@@ -5,11 +5,16 @@ public struct SavedState: Codable, Equatable, Sendable {
     public struct Entry: Codable, Equatable, Sendable {
         public let ticket: String
         public let seed: Int64
+        /// 始めたときのチケットの版。版を持つ前に保存した記録には無い
+        public let revision: Int?
 
-        public init(ticket: String, seed: Int64) {
+        public init(ticket: String, seed: Int64, revision: Int? = nil) {
             self.ticket = ticket
             self.seed = seed
+            self.revision = revision
         }
+
+        var ref: TicketRef? { revision.map { TicketRef(id: ticket, revision: $0) } }
     }
 
     public var version = 1
@@ -72,9 +77,9 @@ public final class StateStore {
     }
 
     /// Start が成功した。中断していたチケットを始めたなら、中断の記録を消す（PRD UC-2）。
-    public func started(ticket: String, seed: Int64) {
-        state.active = .init(ticket: ticket, seed: seed)
-        if state.interrupted?.ticket == ticket { state.interrupted = nil }
+    public func started(ticket: TicketRef, seed: Int64) {
+        state.active = .init(ticket: ticket.id, seed: seed, revision: ticket.revision)
+        if state.interrupted?.ticket == ticket.id { state.interrupted = nil }
         save()
     }
 
@@ -96,7 +101,7 @@ public final class StateStore {
         save()
     }
 
-    /// 中断の表示を閉じた。
+    /// 中断の表示を閉じた。または、中断したチケットが配信からも同梱からも無くなった。
     public func dismissedInterrupted() {
         guard state.interrupted != nil else { return }
         state.interrupted = nil

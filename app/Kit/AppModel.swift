@@ -141,18 +141,29 @@ public final class AppModel {
     @ObservationIgnored private let randomSeed: () -> Int64
     /// 進捗の保存先の空き（バイト）。読めなければ nil。読むのはアプリのターゲット（Kit には判定だけを置く）
     @ObservationIgnored private let availableStorage: () -> Int64?
+    /// 配信からの取り込み。nil なら取り込まない
+    @ObservationIgnored private let delivery: TicketDelivery?
+    @ObservationIgnored private var updating = false
+    /// 一覧の切り替えの途中。この間に開いたり始めたりすると、消した版を指しうるので、終わりを待つ
+    @ObservationIgnored private var applying: Task<Bool, Never>?
+    /// 開く・始める途中のチケットの版。preview や session に入る前に、取り込みで消されないようにする
+    @ObservationIgnored private var opening: TicketRef?
+    /// 中断したチケット。一覧から外れた版のこともあるので、一覧とは別に持つ
+    private var interrupted: (entry: SavedState.Entry, ticket: TicketSummary)?
 
     /// アプリに 1 つだけ作る。前回の対応中を中断に移すのは attach のとき。
     public init(
         store: StateStore,
         makeTerminal: @escaping @MainActor () -> TerminalSink,
         randomSeed: @escaping () -> Int64 = { Int64.random(in: 1...Int64(Int32.max)) },
-        availableStorage: @escaping () -> Int64? = { nil }
+        availableStorage: @escaping () -> Int64? = { nil },
+        delivery: TicketDelivery? = nil
     ) {
         self.store = store
         self.makeTerminal = makeTerminal
         self.randomSeed = randomSeed
         self.availableStorage = availableStorage
+        self.delivery = delivery
         saved = store.state
     }
 
@@ -164,6 +175,7 @@ public final class AppModel {
         saved = store.state
         do {
             tickets = try await runner.run { try core.listTickets() }
+            interrupted = await findInterrupted(core)
             load = .ready
         } catch {
             load = .failed(error.localizedDescription)
@@ -173,6 +185,65 @@ public final class AppModel {
     /// コアを作れなかった（イメージやチケットを読めない）。
     public func failLoad(_ message: String) {
         load = .failed(message)
+    }
+
+    // MARK: - 配信からの取り込み（docs/design.md 11.2）
+
+    /// 新しいチケットがあれば取り込む。起動した後と、アプリが前面に戻ったときに呼ぶ。
+    /// 失敗しても知らせず、手元のチケットのまま続ける。次に呼ばれたときにやり直す
+    public func updateTickets() async {
+        guard let core, let delivery, load == .ready, !updating, core.acceptsUpdates, delivery.log.isDue else { return }
+        updating = true
+        defer { updating = false }
+        var complete = true
+        do {
+            let index = try await delivery.fetcher.fetch("index.json", limit: TicketDelivery.indexLimit)
+            let files = try await runner.update { try core.planUpdate(index: index) }
+            for f in files {
+                do {
+                    let data = try await delivery.fetcher.fetch("tickets/\(f.sha256).json", limit: f.size)
+                    try await runner.update { try core.addTicket(sha256: f.sha256, data: data) }
+                } catch {
+                    // 1 件の失敗で、残りを止めない
+                    complete = false
+                }
+            }
+        } catch {
+            return
+        }
+        let task = Task { await applyUpdate(core) }
+        applying = task
+        let applied = await task.value
+        applying = nil
+        guard applied, complete else { return }
+        delivery.log.succeeded()
+        // 取り込みが成功しても無いチケットは、もう始め直せない
+        if let entry = saved.interrupted, interrupted?.entry != entry { dismissInterrupted() }
+    }
+
+    private func applyUpdate(_ core: CoreService) async -> Bool {
+        let keep = Set([session?.ticket.ref, pending?.ticket.ref, preview?.ticket.ref, opening, saved.interrupted?.ref].compactMap { $0 })
+        do {
+            tickets = try await runner.update {
+                try core.applyUpdate(keep: Array(keep))
+                return try core.listTickets()
+            }
+        } catch {
+            return false
+        }
+        interrupted = await findInterrupted(core)
+        return true
+    }
+
+    /// 中断の記録が指すチケット。始めたときの版が無ければ今の版、それも無ければ nil
+    private func findInterrupted(_ core: CoreService) async -> (entry: SavedState.Entry, ticket: TicketSummary)? {
+        guard let entry = saved.interrupted else { return nil }
+        let current = tickets.first { $0.id == entry.ticket }
+        if let ref = entry.ref, ref != current?.ref,
+           let view = try? await runner.update({ try core.hasTicket(ref) ? core.preview(ticket: ref, seed: entry.seed) : nil }) {
+            return (entry, TicketSummary(view: view, revision: ref.revision))
+        }
+        return current.map { (entry, $0) }
     }
 
     // MARK: - 一覧
@@ -199,9 +270,8 @@ public final class AppModel {
 
     /// 中断の行に出すもの。別のチケットが対応中のときは出さない
     public var interruptedTicket: (ticket: TicketSummary, seed: Int64)? {
-        guard session == nil, let entry = saved.interrupted,
-              let t = tickets.first(where: { $0.id == entry.ticket }) else { return nil }
-        return (t, entry.seed)
+        guard session == nil, let interrupted, interrupted.entry == saved.interrupted else { return nil }
+        return (interrupted.ticket, interrupted.entry.seed)
     }
 
     // MARK: - 対応を始める（PRD UC-2）
@@ -218,9 +288,14 @@ public final class AppModel {
         // 内容を取りに行く間に、別の開始や中断の「再開」が割り込まないようにする
         operating = true
         defer { operating = false }
+        _ = await applying?.value
+        // 待つ間に一覧が切り替わっていたら、今の版を開く
+        let ticket = tickets.first { $0.id == ticket.id } ?? ticket
+        opening = ticket.ref
+        defer { opening = nil }
         let seed = randomSeed()
         do {
-            let view = try await runner.run { try core.preview(ticketID: ticket.id, seed: seed) }
+            let view = try await runner.run { try core.preview(ticket: ticket.ref, seed: seed) }
             preview = TicketPreview(ticket: ticket, seed: seed, view: view)
             // 前の結果が残っていると、対応画面のページに結果の画面が出てしまう
             result = nil
@@ -262,6 +337,8 @@ public final class AppModel {
         if !allowLowStorage, storageIsLow { return .confirmLowStorage }
         operating = true
         defer { operating = false }
+        opening = ticket.ref
+        defer { opening = nil }
         await discardCurrent()
         return await start(ticket, seed: seed)
     }
@@ -269,10 +346,13 @@ public final class AppModel {
     /// 中断の行から、同じ seed で始め直す。
     @discardableResult
     public func restartInterrupted(allowLowStorage: Bool = false) async -> SelectOutcome {
-        guard !isBusy, let (ticket, seed) = interruptedTicket else { return .failed }
+        guard !isBusy, interruptedTicket != nil else { return .failed }
         if !allowLowStorage, storageIsLow { return .confirmLowStorage }
         operating = true
         defer { operating = false }
+        // 切り替えで、始めたときの版から今の版に変わることがある
+        _ = await applying?.value
+        guard let (ticket, seed) = interruptedTicket else { return .failed }
         return await start(ticket, seed: seed)
     }
 
@@ -296,7 +376,7 @@ public final class AppModel {
         let size = terminalSize
         do {
             let view = try await runner.run {
-                try core.start(ticketID: ticket.id, seed: seed, rows: size.rows, cols: size.cols, events: relay)
+                try core.start(ticket: ticket.ref, seed: seed, rows: size.rows, cols: size.cols, events: relay)
             }
             guard pending === s else { return .failed }
             pending = nil
@@ -306,7 +386,7 @@ public final class AppModel {
             if s.phase == .starting { s.phase = .ready }
             s.activity = [.filed(reporter: ticket.reporter, source: ticket.source, receivedMinutes: ticket.receivedMinutes), .started]
             session = s
-            store.started(ticket: ticket.id, seed: seed)
+            store.started(ticket: ticket.ref, seed: seed)
             saved = store.state
             // 前の結果が残っていると、対応画面のページに結果の画面が出てしまう
             result = nil
@@ -551,11 +631,19 @@ final class EventRelay: TerminalEvents, @unchecked Sendable {
 final class CoreRunner: @unchecked Sendable {
     private let control = DispatchQueue(label: "pocketkernel.core.control")
     private let input = DispatchQueue(label: "pocketkernel.core.input")
+    private let delivery = DispatchQueue(label: "pocketkernel.core.delivery", qos: .utility)
 
     /// 操作。1 本の直列のキューで、順に行う
     func run<T>(_ f: @escaping () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<T, Error>) in
             control.async { c.resume(with: Result { try f() }) }
+        }
+    }
+
+    /// 配信の取り込み。操作と同じキューに載せると、起動の間は取り込みが、検証の間は操作が待たされる
+    func update<T>(_ f: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<T, Error>) in
+            delivery.async { c.resume(with: Result { try f() }) }
         }
     }
 

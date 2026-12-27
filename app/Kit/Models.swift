@@ -13,15 +13,19 @@ public struct TicketSummary: Decodable, Equatable, Identifiable, Sendable {
     public let difficulty: Difficulty
     public let genre: String
     public let targetMinutes: [Int]
+    /// チケットの版（docs/design.md 11.1）
+    public let revision: Int
+
+    public var ref: TicketRef { TicketRef(id: id, revision: revision) }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, source, reporter, host, difficulty, genre
+        case id, title, source, reporter, host, difficulty, genre, revision
         case receivedMinutes = "received_minutes"
         case targetMinutes = "target_minutes"
     }
 
     public init(id: String, title: String, source: String, reporter: String, host: String,
-                receivedMinutes: Int, difficulty: Difficulty, genre: String, targetMinutes: [Int]) {
+                receivedMinutes: Int, difficulty: Difficulty, genre: String, targetMinutes: [Int], revision: Int = 1) {
         self.id = id
         self.title = title
         self.source = source
@@ -31,6 +35,14 @@ public struct TicketSummary: Decodable, Equatable, Identifiable, Sendable {
         self.difficulty = difficulty
         self.genre = genre
         self.targetMinutes = targetMinutes
+        self.revision = revision
+    }
+
+    /// 一覧に無い版（中断したチケットの、始めたときの版）を、具体化した内容から作る
+    init(view v: SessionView, revision: Int) {
+        self.init(id: v.id, title: v.title, source: v.source, reporter: v.reporter, host: v.host,
+                  receivedMinutes: v.receivedMinutes, difficulty: v.difficulty, genre: v.genre,
+                  targetMinutes: v.targetMinutes, revision: revision)
     }
 }
 

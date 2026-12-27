@@ -112,6 +112,9 @@ func (s *Store) path(r Ref) string {
 	return filepath.Join(s.dir, "tickets", fmt.Sprintf("%s.r%d.json", r.ID, r.Revision))
 }
 
+// AcceptsUpdates は、取り込みに要る保存先と公開鍵があるかを返す。
+func (s *Store) AcceptsUpdates() bool { return s.dir != "" && len(s.keys) > 0 }
+
 // Items は一覧に出すチケットを、番号の順に返す。返したスライスは書き換えない。
 func (s *Store) Items() []Item { return s.cur.Load().items }
 
