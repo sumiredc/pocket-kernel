@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/sumiredc/pocket-kernel/core/delivery"
 	"github.com/sumiredc/pocket-kernel/core/session"
 	"github.com/sumiredc/pocket-kernel/core/ticket"
 )
@@ -44,14 +45,15 @@ func guestMemory() (uint64, error) {
 // Core はアプリに 1 つだけ作る。VM は同時に 1 台しか動かさない。
 type Core struct {
 	image   *session.Image
-	tickets map[string]*ticket.Ticket
-	order   []*ticket.Ticket
+	tickets *delivery.Store
 	engine  *session.Engine
 }
 
 // NewCore は同梱イメージとチケットのディレクトリを読む。
+// deliveredDir は配信で取り込んだチケットの置き場所、build はアプリのビルド番号（docs/design.md 11 章）。
+// deliveredDir が空なら、同梱のチケットだけを使い、取り込みを受け付けない。壊れていても、同梱のチケットで起動する。
 // イメージを読めなければ、oci.Read のエラーを包んで返す（違う版の go-linux で作ったイメージなど。docs/design.md 8 章）。
-func NewCore(imagePath, ticketsDir string) (*Core, error) {
+func NewCore(imagePath, ticketsDir, deliveredDir string, build int) (*Core, error) {
 	memory, err := guestMemory()
 	if err != nil {
 		return nil, err
@@ -64,15 +66,11 @@ func NewCore(imagePath, ticketsDir string) (*Core, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Core{image: image, tickets: map[string]*ticket.Ticket{}, order: ts,
-		engine: session.NewEngine(image, memory, session.DefaultTimeouts)}
-	for _, t := range ts {
-		c.tickets[t.ID] = t
-	}
-	return c, nil
+	return &Core{image: image, tickets: delivery.NewStore(deliveredDir, build, delivery.PublicKeys, ts),
+		engine: session.NewEngine(image, memory, session.DefaultTimeouts)}, nil
 }
 
-// listItem は一覧に出す項目（docs/design.md 2.1 の id〜target_minutes）。
+// listItem は一覧に出す項目（docs/design.md 2.1 の id〜target_minutes と、11 章の版・公開した日）。
 type listItem struct {
 	ID              string `json:"id"`
 	Title           string `json:"title"`
@@ -83,6 +81,8 @@ type listItem struct {
 	Difficulty      string `json:"difficulty"`
 	Genre           string `json:"genre"`
 	TargetMinutes   [2]int `json:"target_minutes"`
+	Revision        int    `json:"revision"`
+	Published       string `json:"published"` // 配信の一覧に無ければ空
 }
 
 func toJSON(v any) (string, error) {
@@ -92,18 +92,59 @@ func toJSON(v any) (string, error) {
 
 // ListTicketsJSON は一覧に出す項目だけを、番号の順に返す。
 func (c *Core) ListTicketsJSON() (string, error) {
-	items := make([]listItem, 0, len(c.order))
-	for _, t := range c.order {
-		items = append(items, listItem{t.ID, t.Title, t.Source, t.Reporter, t.Host, t.ReceivedMinutes, t.Difficulty, t.Genre, t.TargetMinutes})
+	ts := c.tickets.Items()
+	items := make([]listItem, 0, len(ts))
+	for _, t := range ts {
+		items = append(items, listItem{t.ID, t.Title, t.Source, t.Reporter, t.Host, t.ReceivedMinutes, t.Difficulty, t.Genre, t.TargetMinutes, t.Revision, t.Published})
 	}
 	return toJSON(items)
 }
 
-// Start は対応を始め、SessionView を返す。空きのときだけ受け付ける。
-func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOutput) (string, error) {
-	t, ok := c.tickets[ticketID]
+func (c *Core) ticket(id string, revision int) (*ticket.Ticket, error) {
+	t, ok := c.tickets.Get(id, revision)
 	if !ok {
-		return "", fmt.Errorf("mobile: チケット %q が無い", ticketID)
+		return nil, fmt.Errorf("mobile: チケット %q（版 %d）が無い", id, revision)
+	}
+	return t, nil
+}
+
+// HasTicket は、その版で始められるかを返す。始めたときの版が無くなったことを、ほかの失敗と区別するために使う。
+// revision が 0 なら、一覧に出している版があるかを返す。
+func (c *Core) HasTicket(ticketID string, revision int) bool {
+	_, ok := c.tickets.Get(ticketID, revision)
+	return ok
+}
+
+// PlanUpdate は、配信の一覧（index.json の中身）の署名と新しさを確かめ、取りに行くファイルを
+// [{"sha256": "…", "size": 123}] の JSON で返す。PlanUpdate・AddTicket・ApplyUpdate は対応中でも呼べる。
+// 起動や採点を待たせないよう、それらとは別の直列のキューから、この順に呼ぶ（docs/design.md 11.7）。
+func (c *Core) PlanUpdate(index []byte) (string, error) {
+	needs, err := c.tickets.Plan(index)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(needs)
+}
+
+// AddTicket は、PlanUpdate が返したファイルの中身を確かめて保存する。失敗しても、ほかのファイルは続けられる。
+func (c *Core) AddTicket(sha256 string, data []byte) error { return c.tickets.Add(sha256, data) }
+
+// ApplyUpdate は、PlanUpdate で渡した一覧に切り替える。keepJSON は、対応中・中断・起動前の画面・起動の途中が指す版で、
+// 一覧から外れても残す（例: [{"id": "INC-2041", "revision": 1}]）。
+func (c *Core) ApplyUpdate(keepJSON string) error {
+	var keep []delivery.Ref
+	if err := json.Unmarshal([]byte(keepJSON), &keep); err != nil {
+		return fmt.Errorf("mobile: 残す版は JSON の配列で渡す: %w", err)
+	}
+	return c.tickets.Apply(keep)
+}
+
+// Start は対応を始め、SessionView を返す。空きのときだけ受け付ける。
+// revision はチケットの版で、0 なら一覧に出している版。
+func (c *Core) Start(ticketID string, seed int64, revision, rows, cols int, out TerminalOutput) (string, error) {
+	t, err := c.ticket(ticketID, revision)
+	if err != nil {
+		return "", err
 	}
 	if out == nil {
 		return "", errors.New("mobile: TerminalOutput が無い")
@@ -120,10 +161,10 @@ func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOu
 
 // PreviewJSON は、環境を起動せずに、seed で具体化した内容を SessionView の形で返す（状態は空き）。
 // 起動前の画面で内容を見せ、同じ seed で Start するために使う。VM を使わないので、どの状態でも呼べる。
-func (c *Core) PreviewJSON(ticketID string, seed int64) (string, error) {
-	t, ok := c.tickets[ticketID]
-	if !ok {
-		return "", fmt.Errorf("mobile: チケット %q が無い", ticketID)
+func (c *Core) PreviewJSON(ticketID string, seed int64, revision int) (string, error) {
+	t, err := c.ticket(ticketID, revision)
+	if err != nil {
+		return "", err
 	}
 	inst, err := t.Instantiate(seed)
 	if err != nil {

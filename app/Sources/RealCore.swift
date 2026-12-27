@@ -15,7 +15,8 @@ final class RealCore: CoreService, @unchecked Sendable {
               let tickets = bundle.resourceURL?.appendingPathComponent("Tickets").path
         else { throw CoreError("base.img か Tickets/ が同梱されていない") }
         var err: NSError?
-        guard let core = MobileNewCore(image, tickets, &err) else {
+        // 配信の取り込みはまだつないでいない（docs/design.md 11 章）。保存先を渡さなければ、同梱のチケットだけを使う
+        guard let core = MobileNewCore(image, tickets, "", 0, &err) else {
             throw CoreError(err?.localizedDescription ?? "Core を作れない")
         }
         self.core = core
@@ -26,11 +27,11 @@ final class RealCore: CoreService, @unchecked Sendable {
     }
 
     func preview(ticketID: String, seed: Int64) throws -> SessionView {
-        try decode(call { core.previewJSON(ticketID, seed: seed, error: $0) })
+        try decode(call { core.previewJSON(ticketID, seed: seed, revision: 0, error: $0) })
     }
 
     func start(ticketID: String, seed: Int64, rows: Int, cols: Int, events: TerminalEvents) throws -> SessionView {
-        try decode(call { core.start(ticketID, seed: seed, rows: rows, cols: cols, out_: OutputAdapter(events), error: $0) })
+        try decode(call { core.start(ticketID, seed: seed, revision: 0, rows: rows, cols: cols, out_: OutputAdapter(events), error: $0) })
     }
 
     func session() throws -> SessionView {

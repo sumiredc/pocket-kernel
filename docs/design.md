@@ -50,7 +50,7 @@ flowchart TB
 
 | パス | 中身 |
 |---|---|
-| `core/` | Go のコア（モジュール）。`mobile/`・`session/`・`ticket/`、イメージ変換のコマンド `cmd/imagebuild/` |
+| `core/` | Go のコア（モジュール）。`mobile/`・`session/`・`ticket/`・`delivery/`（11 章）、イメージ変換のコマンド `cmd/imagebuild/`、配信のファイルを作る `cmd/ticketpack/` |
 | `app/` | Swift のアプリ。`project.yml`（xcodegen）が正で、`.xcodeproj` は `scripts/gen-xcodeproj.sh` で作る。`Kit/` は画面のロジック（コアを `CoreService` の protocol 越しにだけ使い、偽物でユニットテストする）、`Sources/` は画面と本物のコアを包む実装、`KitTests/` と `UITests/` がテスト。Swift Package の依存の版は `Package.resolved` が正 |
 | `image/` | 同梱イメージの Dockerfile |
 | `tickets-sample/` | 公開してよい見本のチケット（Easy・Medium・Hard を 1 件ずつ）。開発と品質テストに使う |
@@ -87,6 +87,7 @@ received_minutes: 12          # 受付からの時間（架空の固定値。PRD
 difficulty: easy              # easy | medium | hard
 genre: service                # log | process | service | storage | network
 target_minutes: [1, 3]        # 目安時間。難易度を揃える基準で、画面には出さない
+revision: 1                   # 版。中身を変えたら上げる（11.1）。書かなければ 1
 
 params:                       # seed で決める値。テンプレートとスクリプトから参照する
   port: { choice: [8080, 3000, 5000, 8888] }
@@ -228,11 +229,11 @@ type TerminalOutput interface {
 	OnMachineStopped() // VM が止まった（4 章の「停止」）
 }
 
-func NewCore(imagePath, ticketsDir string) (*Core, error)
+func NewCore(imagePath, ticketsDir, deliveredDir string, build int) (*Core, error) // deliveredDir が空なら、同梱のチケットだけを使う（11 章）
 
-func (c *Core) ListTicketsJSON() (string, error)                    // 一覧に出す項目だけ（2.1 の id〜target_minutes）
-func (c *Core) PreviewJSON(ticketID string, seed int64) (string, error) // 環境を起動せずに具体化した SessionView（状態は空き）。起動前の画面に使う
-func (c *Core) Start(ticketID string, seed int64, rows, cols int, out TerminalOutput) (string, error) // SessionView
+func (c *Core) ListTicketsJSON() (string, error)                    // 一覧に出す項目だけ（2.1 の id〜target_minutes）と、版・公開した日
+func (c *Core) PreviewJSON(ticketID string, seed int64, revision int) (string, error) // 環境を起動せずに具体化した SessionView（状態は空き）。起動前の画面に使う
+func (c *Core) Start(ticketID string, seed int64, revision, rows, cols int, out TerminalOutput) (string, error) // SessionView。revision が 0 なら一覧に出している版
 func (c *Core) SessionJSON() (string, error)                        // 今の SessionView。報告とリセットの後に取り直す
 func (c *Core) OpenHint() (string, error)                           // 次の段階のヒントを開き、SessionView を返す。すべて開いた後はエラー
 func (c *Core) WriteInput(data []byte) error
@@ -242,6 +243,12 @@ func (c *Core) Report(causeIDsJSON string) (string, error)          // ReportRes
 func (c *Core) GiveUp() (string, error)                             // Review
 func (c *Core) Review() (string, error)                             // Review。終了の状態だけ
 func (c *Core) Discard() error
+
+// 配信の取り込み（11.7）
+func (c *Core) PlanUpdate(index []byte) (string, error)
+func (c *Core) AddTicket(sha256 string, data []byte) error
+func (c *Core) ApplyUpdate(keepJSON string) error
+func (c *Core) HasTicket(ticketID string, revision int) bool
 ```
 
 | JSON | 中身 | 正解を含むか |
@@ -530,11 +537,11 @@ flowchart LR
 
 ---
 
-## 11. チケットの配信（v2。未実装）
+## 11. チケットの配信（v2。コアだけ実装済み）
 
 アプリを開いたときに、署名付きの一覧を静的なファイルとして取りに行き、手元に無いチケットだけをダウンロードして、アプリの更新なしで増やす。
 
-この章は v2 の設計で、今のアプリは通信せず、同梱のチケットだけを読む。PRD の「オフライン」（3 章）と「チケットをサーバーから配信しない」（4 章）、[App Store の申告](app-store.md)、`site/` のプライバシーの説明は、今のアプリについては正しいので、配信を実装する変更と一緒に改める（11.9）。
+この章は v2 の設計で、今のアプリは通信せず、同梱のチケットだけを読む。実装したのは、コアの検証・保存・版の選択（`core/delivery/`）と、配るファイルを作る `core/cmd/ticketpack` で、アプリはまだコアに保存先を渡さず、取り込みを呼ばない。製品の公開鍵も、まだ埋め込んでいない。PRD の「オフライン」（3 章）と「チケットをサーバーから配信しない」（4 章）、[App Store の申告](app-store.md)、`site/` のプライバシーの説明は、今のアプリについては正しいので、配信を実装する変更と一緒に改める（11.9）。
 
 ```mermaid
 sequenceDiagram
@@ -642,7 +649,7 @@ sequenceDiagram
 | 5 | チケットの `size` と SHA-256 が一覧と合う | そのチケットだけ飛ばす |
 | 6 | `id` と `revision` が一覧と合い、`ticket.Load` と同じ検査を通る（`fix.sh` だけは無くてよい） | そのチケットだけ飛ばす |
 
-- **`serial` が戻った一覧を受け取らない。** 署名の正しい古い一覧を送り直されて、取り下げたチケットが戻るのを防ぐため。手違いで前の状態に戻すときも、同じ中身に新しい `serial` で署名し直す
+- **`serial` が戻った一覧を受け取らない。** 署名の正しい古い一覧を送り直されて、取り下げたチケットが戻るのを防ぐため。手違いで前の状態に戻すときも、新しい `serial` で署名し直す。チケットの中身を前に戻すときは、`revision` を上げて配る（下げると、同じ番号の版を後で別の中身に使い回せてしまう）
 - **`key` が上がったときに `serial` を問わないのは、漏れた鍵で大きな `serial` を署名されると、以後の正しい一覧をすべて断ってしまうため。**
 - **古い一覧を送り続けられることは防がない。** 新しいチケットが届かないだけで、手元のチケットは使えるため
 - **1 件の失敗で、残りを止めない。** 同梱のチケットは 1 件でも読めなければ起動を失敗させるが（ビルドの誤りなので）、配信のものは飛ばす。1 件の誤りで、アプリ全体を使えなくしないため
@@ -671,6 +678,8 @@ Delivered/
 1. 同梱のものと、`state.json` の `tickets` にあってファイルが揃い、自分のビルド番号が `min_build` 以上 `max_build` 以下のものを候補にする（同梱のものは常に候補）
 2. `withdrawn` に当たる版を除く
 3. `revision` が最大のものを選ぶ。同じなら同梱のものを使う
+
+替わりの版のファイルをまだ取れていないときは、それまでの版を `state.json` の `tickets` に残して使い続ける（取り下げたものと、このビルドで使えないものは除く）。取得の失敗で、遊べるチケットを減らさないため。
 
 `revision` で比べるので、アプリの更新で同梱のほうが新しくなったときも、保存した古い一覧に負けない。
 
@@ -728,13 +737,19 @@ Delivered/
 
 作る側と読む側で同じ型を使い、形式を 2 か所に書かないため。非公開リポジトリは、品質テストと同じく、固定したリリースのコミットからこのコマンドを使う（2.5 の依存の向きは変わらない）。ファイル作りと署名はコマンドを分け、秘密鍵を渡すのは署名だけにする。
 
-次のどれかに当たれば、作るのを失敗させる。
+どのチケットをどのビルドに配るかと、取り下げは、人が書く JSON（`-manifest`）で渡す。使い方は `core/cmd/ticketpack/main.go` の冒頭にある。
 
-- 品質テストに通っていないチケットがある
+品質テストに通ったかは `ticketpack` では分からないので、配る側の CI が、品質テストの成功の後にだけ署名する。次のどれかに当たれば、`ticketpack` が失敗させる。
+
+- 今配っている一覧を渡していない（初めて配るときだけ、そのことを明示して省ける）。同梱のチケットの一覧と、配信サーバーの時刻も同じ
+- 秘密鍵が、アプリに埋め込んだ公開鍵と合わない
 - 前に配った一覧と比べて、中身が変わったのに `revision` が同じものがある
 - 配信に対応した各リリースに同梱したチケットと、`revision` が同じで中身が違う（端末は同梱を選ぶので、修正が届かない）
 - 前に配った一覧と比べて、あるビルド番号のアプリで使えていた番号が、`withdrawn` に無いまま使えなくなる
+- 前に配った一覧より、番号の一番新しい `revision` が下がる
 - 前に配った一覧の `withdrawn` の行が消えている
+- 配ったことも同梱したことも無い番号を取り下げている（書き間違いで、取り下げが効かないのを防ぐ）
+- ファイルに UTF-8 でないバイトがある（JSON にすると別の文字に置き換わり、品質テストに通ったものと変わるため）
 - `serial` が、今配っている一覧より大きくないか、配信サーバーの返す時刻と 10 分より大きくずれている（CI の時計が進んでいると、正しい時刻に戻った後の一覧が断られる）
 - 出力に、`index.json` と `tickets/<sha256>.json` 以外のファイルがある
 
@@ -745,7 +760,7 @@ Delivered/
 | 呼び出し | すること |
 |---|---|
 | `NewCore(imagePath, ticketsDir, deliveredDir, build)` | 今の引数に、保存先とビルド番号を足す。保存先が壊れていても、同梱のチケットで起動する |
-| `PlanUpdate(index)` | 11.2 の 1〜4 を確かめ、自分のビルドで使えて手元に無いファイルの SHA-256 と大きさを返す |
+| `PlanUpdate(index)` | 11.2 の 1〜4 を確かめ、番号ごとに、自分のビルドで使える一番新しい版のうち、同梱より新しく手元に無いファイルの SHA-256 と大きさを返す |
 | `AddTicket(sha256, data)` | 11.2 の 5〜6 を確かめて保存する |
 | `ApplyUpdate(keepJSON)` | `state.json` を書き、版を選び直す。`keepJSON` は、11.3 の 4 つが指す番号と `revision` |
 | `HasTicket(id, revision)` | その版で始められるかを返す。始めたときの版が無いことを、ほかの失敗と区別するため |
