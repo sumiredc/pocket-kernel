@@ -17,6 +17,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # 変更に関わらないジョブを飛ばす。文書だけの変更では Workflow と Docs links だけが回る（場所は scripts/ci-changes.sh）
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # main で最後に成功した CI を調べる
+    outputs:
+      go: ${{ steps.changes.outputs.go }}
+      ios: ${{ steps.changes.outputs.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # 比べる元のコミットまで要る
+          fetch-depth: 0
+      # PR では HEAD がマージコミットで、1 つ目の親が取り込み先。
+      # main では、直前のコミットではなく、CI が最後に成功したコミットと比べる。直前と比べると、失敗したか、後の push に
+      # 取り消された実行の変更が、次の文書だけの push で「関係ない」とされ、検査されないまま成功になるため
+      - id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base=HEAD^1
+          else
+            base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty') || base=
+            # 履歴に無いコミットとは比べない
+            git merge-base --is-ancestor "${base:-none}" HEAD || base=
+          fi
+          echo "比べる元: ${base:-なし}"
+          scripts/ci-changes.sh "$base" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
   workflow:
     name: Workflow
     runs-on: ubuntu-latest
@@ -52,6 +86,8 @@ jobs:
 
   go-modules:
     name: Find Go modules
+    needs: [changes]
+    if: needs.changes.outputs.go != 'false'
     runs-on: ubuntu-latest
     outputs:
       dirs: ${{ steps.find.outputs.dirs }}
@@ -70,6 +106,8 @@ jobs:
   # 中身を決めるファイルが変わらなければ、キャッシュから取り出してビルドを飛ばす
   image:
     name: Image
+    needs: [changes]
+    if: needs.changes.outputs.go != 'false' || needs.changes.outputs.ios != 'false'
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,7 +198,8 @@ jobs:
   # iOS のビルドの検査（Measure と実機向けの Release）。テスト（ios-test）と互いに依存しないので、別の runner で同時に流す
   ios-build:
     name: iOS build
-    needs: [image]
+    needs: [changes, image]
+    if: needs.changes.outputs.ios != 'false'
     runs-on: macos-26
     timeout-minutes: 40
     env:
@@ -228,7 +267,8 @@ jobs:
   # UI テストと単体テストのためのビルドを 1 回だけ作り、出来上がりを UI テストの組（ios-test）に渡す
   ios-test-build:
     name: iOS test build
-    needs: [image]
+    needs: [changes, image]
+    if: needs.changes.outputs.ios != 'false'
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -432,15 +472,22 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [workflow, go-modules, image, go, ios-build, ios-test-build, ios-test, docs]
+    needs: [changes, workflow, go-modules, image, go, ios-build, ios-test-build, ios-test, docs]
     runs-on: ubuntu-latest
     steps:
-      - name: All jobs succeeded
+      # 飛ばされたジョブは、changes が「要らない」と決めたものだけを認める。前のジョブの失敗で飛ばされたものは通さない
+      - name: All needed jobs succeeded
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          failed=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')
+          failed=$(echo "$RESULTS" | jq -r '
+            .changes.outputs as $o
+            | {"go-modules": ($o.go == "false"), "go": ($o.go == "false"),
+               "image": ($o.go == "false" and $o.ios == "false"),
+               "ios-build": ($o.ios == "false"), "ios-test-build": ($o.ios == "false"), "ios-test": ($o.ios == "false")} as $skippable
+            | [to_entries[] | select(.value.result != "success" and ((.value.result == "skipped" and $skippable[.key] == true) | not)) | .key]
+            | join(", ")')
           if [ -n "$failed" ]; then
             echo "::error::成功しなかったジョブがある: $failed"
             exit 1
