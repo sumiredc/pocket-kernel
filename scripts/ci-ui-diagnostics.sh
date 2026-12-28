@@ -35,29 +35,11 @@ limit() {
   return "$rc"
 }
 
-# main_thread: ps -M の出力から、メインスレッドの「pid 状態 累積の CPU 時間（1/100 秒）」を出す
-main_thread() {
-  awk 'NR == 2 {
-    n = split($7 ":" $8, t, ":")
-    print $2, substr($5, 1, 1), int((t[1] * 60 + t[2] + t[3] * 60 + t[4]) * 100 + 0.5)
-  }'
-}
-
-# is_stalled <前の main_thread> <今の main_thread>: 同じプロセスが U のまま、その間の CPU 時間が 0.2 秒以下か
-is_stalled() {
-  local pid0 stat0 cpu0 pid1 stat1 cpu1
-  read -r pid0 stat0 cpu0 <<< "$1"
-  read -r pid1 stat1 cpu1 <<< "$2"
-  [ -n "$pid1" ] && [ "$pid0" = "$pid1" ] && [ "$stat1" = U ] && [ $((cpu1 - cpu0)) -le 20 ]
-}
-
 case "$cmd" in
+# 止まったアプリのスタックを sample で採ることはしない。マシンが詰まっていると 90 秒でも終わらず、
+# その間の記録が途切れ、次のテストの負荷にもなる
 record)
   trap 'exit 0' INT TERM
-  stalled=0 # メインスレッドが止まっている記録が続いた回数
-  last=     # 前の記録の pid と、メインスレッドの累積の CPU 時間
-  stacks=0  # 残したスタックの数
-  max_stacks=5
   # 呼び出した手順のシェルが無くなったら終わる。キャンセルや時間切れでは、手順の後の kill まで届かないため
   while kill -0 "$PPID" 2>/dev/null; do
     {
@@ -67,24 +49,11 @@ record)
       echo "--- app threads"
       # UI テストはテストごとにアプリを起動し直すので、pid は毎回引き直す
       pid=$(pgrep -n -f 'PocketKernel\.app/PocketKernel( |$)' || true)
-      threads=
-      if [ -n "$pid" ]; then threads=$(ps -M -p "$pid" 2>&1); echo "$threads"; else echo "(アプリは動いていない)"; fi
+      if [ -n "$pid" ]; then ps -M -p "$pid" 2>&1; else echo "(アプリは動いていない)"; fi
       echo "--- top"
       # 1 回目の %CPU は正しくないので、2 回目だけを残す
       top -l 2 -s 1 -o cpu -n 12 -stats pid,command,cpu,time,mem 2>&1 | awk '/^Processes:/ { n++ } n == 2'
     } >> "$dir/samples.log"
-    # 2 行目がメインスレッド。割り込めない待ち（U）で、前の記録から CPU をほとんど使っていないことが 2 回続いたら、
-    # 止まっている間にスタックを残す。CPU 時間も見るのは、読み書きの合間に見えただけの、動いているものを数えないため。
-    # 止まるたびに 1 つ。sample は調べる間アプリを何度も止めるので、続いているときは取り直さない
-    now=$(main_thread <<< "$threads")
-    if is_stalled "$last" "$now"; then stalled=$((stalled + 1)); else stalled=0; fi
-    last=$now
-    if [ "$stalled" -eq 2 ] && [ "$stacks" -lt "$max_stacks" ]; then
-      stacks=$((stacks + 1))
-      echo "$(date +%s) メインスレッドが止まっている。スタック: main-stall-$stacks.txt" >> "$dir/collected.txt"
-      # マシンが詰まっていると、1 秒の採取にも 30 秒では足りなかった
-      limit 90 sample "$pid" 1 -mayDie -file "$dir/main-stall-$stacks.txt" > /dev/null 2>&1
-    fi
     sleep 4
   done
   ;;

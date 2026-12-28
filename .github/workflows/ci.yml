@@ -403,7 +403,6 @@ jobs:
       #   メインスレッドが高ければメインスレッドの詰まり、メインスレッド以外（主に Go）が高ければ VM、全部ほぼ 0 なら
       #   待っているかシミュレータの停止。%CPU は時間で減衰する平均なので、STIME と UTIME（累積）の差もあわせて見る
       # - top: マシン全体で CPU を多く使うプロセス。シミュレータの中の裏の処理（Apple Intelligence の準備など）もここに出る
-      # - main-stall-<番号>.txt: メインスレッドが 2 回続けて割り込めない待ち（U）で、CPU もほとんど使っていないときの、アプリのスタック
       # - sysctl: スワップの量、負荷の平均、メモリの逼迫の段階（kern.memorystatus_vm_pressure_level: 1 普通、2 警告、4 危険）
       - name: UI tests
         id: ui
@@ -425,14 +424,9 @@ jobs:
           # （scripts/check-no-exit-trap.sh）。後の行で止まっても、残った記録はランナーがジョブの終わりに止める
           { kill "$recorder"; wait "$recorder"; } 2>/dev/null || true
           set -e
-          # 通ったときも、押し直しと停止があったことを見えるようにする
+          # 通ったときも、押し直しがあったことを見えるようにする
           retaps=$(grep -c 'PK-UITEST-RETAP' build/ui-tests.log || true)
           [ "$retaps" -eq 0 ] || echo "::warning::「戻る」が効かず押し直した: $retaps 回（app/UITests/Helpers.swift の backToList）"
-          stalls=$(find "$diag" -name 'main-stall-*.txt' | wc -l | tr -d ' ')
-          if [ "$stalls" -gt 0 ]; then
-            echo "stalled=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::アプリのメインスレッドが止まった: $stalls 回（成果物の main-stall-*.txt にスタック）"
-          fi
           if [ -d "$rb" ] && json=$(xcrun xcresulttool get test-results tests --path "$rb"); then
             # やり直すと、全部のテストが Repetition（First Run・Retry 1）を子に持つ。そのうち 1 回でも失敗したものを出す
             retried=$(jq -r '.. | objects | select(.nodeType == "Test Case" and any(.children[]?; .nodeType == "Repetition" and .result == "Failed")) | "\(.nodeIdentifier) \(.result)"' <<< "$json")
@@ -456,7 +450,7 @@ jobs:
           path: build/ui-tests.xcresult
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && (steps.ui.outcome == 'failure' || steps.ui.outcome == 'cancelled' || steps.ui.outputs.retried == 'true' || steps.ui.outputs.stalled == 'true')
+        if: always() && (steps.ui.outcome == 'failure' || steps.ui.outcome == 'cancelled' || steps.ui.outputs.retried == 'true')
         with:
           name: ui-tests-diagnostics-${{ matrix.shard }}
           path: build/ui-tests-diagnostics
