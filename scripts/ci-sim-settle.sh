@@ -13,13 +13,31 @@ start=$SECONDS
 xcrun simctl bootstatus "$udid" || exit 1
 echo "起動を待った時間: $((SECONDS - start)) 秒"
 
+# stop <launchd の名前>: シミュレータの中のサービスを止め、起動し直されないようにする
+stop() {
+  xcrun simctl spawn "$udid" launchctl disable "user/foreground/$1"
+  xcrun simctl spawn "$udid" launchctl bootout "user/foreground/$1"
+  # bootout は終わるのを待たずに戻ることがあるので、一覧から消えるまで少し待つ
+  local n
+  for n in 1 2 3 4 5 6 7 8 9 10; do
+    xcrun simctl spawn "$udid" launchctl list | awk -v l="$1" '$3 == l { f = 1 } END { exit !f }' || return 0
+    [ "$n" -eq 10 ] || sleep 1
+  done
+  echo "::warning::シミュレータの $1 を止められなかった"
+}
+memory() {
+  echo "$1: $(top -l 1 -n 0 | grep '^PhysMem')、逼迫の段階 $(sysctl -n kern.memorystatus_vm_pressure_level)（1 普通、2 警告、4 危険）"
+}
+
+memory "止める前のメモリ"
 # プッシュ通知の apsd を止める。CI では接続に失敗し続けて大量のログを出し、ログを扱う diagnosticd と合わせて
 # CPU を使い続ける（失敗した回のシミュレータのログの約 6 割が apsd だった）。アプリはプッシュ通知を使わない
-xcrun simctl spawn "$udid" launchctl disable user/foreground/com.apple.apsd
-xcrun simctl spawn "$udid" launchctl bootout user/foreground/com.apple.apsd
-if xcrun simctl spawn "$udid" launchctl list | grep -q 'com\.apple\.apsd$'; then
-  echo "::warning::シミュレータの apsd を止められなかった"
-fi
+stop com.apple.apsd
+# 壁紙（PosterBoard）とウィジェット（chronod）を止める。それぞれが数十個の拡張を動かし、合わせて約 1.5GB を使う。
+# CI の Mac はメモリが 7GB しか無く、足りなくなるとアプリの読み込みが待たされる。アプリはどちらも使わない
+stop com.apple.PosterBoard
+stop com.apple.chronod
+memory "止めた後のメモリ"
 
 # Mac の Spotlight の索引作りを止める。テストの間も mds と mds_stores がディスクを読み書きし続け、アプリの読み込みを待たせる。
 # 使い捨ての CI の Mac だけで行う。手元で動かしたときに、その Mac の設定を変えないため
