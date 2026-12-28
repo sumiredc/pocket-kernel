@@ -30,13 +30,12 @@ go_runtime:
   license: BSD-3-Clause
   url: https://go.dev/
 
-# go-linux v0.3.0 の THIRD-PARTY.md から書き写した、linuxwasm2go（カーネルと initramfs）の中身。ただし、その文書は
-# linuxwasm2go と linux-wasm を v0.3.1 と書いているが、go.mod が使うのは v0.4.0 なので、その 2 つは v0.4.0 に合わせた。
+# go-linux v0.4.0 の THIRD-PARTY.md から書き写した、linuxwasm2go（カーネルと initramfs）の中身。
 # text は go-linux のモジュールの中のパス。版を上げたら THIRD-PARTY.md を読み直す。
 # linuxwasm2go のモジュールにも THIRD-PARTY.md があり、go-linux のものに無い部品（utmps・skalibs）も書いてあるので、両方を読む。
 go_linux:
-  go_linux_version: v0.3.0
-  linuxwasm2go_version: v0.4.0
+  go_linux_version: v0.4.0
+  linuxwasm2go_version: v0.5.0
   items:
     - name: Linux
       version: 7.3.8
@@ -47,7 +46,7 @@ go_linux:
       license: GPL-2.0-only
       text: licenses/unkernel/LICENSE
     - name: unkernel のプログラム（kw）
-      version: v0.3.0-261211-8c60aa6
+      version: x86-exp-09fd645
       license: GPL-2.0-or-later
       text: licenses/unkernel/LICENSE
     - name: musl
@@ -63,13 +62,14 @@ go_linux:
   # aports は aports のコミットのディレクトリを取って git の tree の id で確かめる。
   # THIRD-PARTY.md と、そこから辿れる版（unkernel の kernel/build.sh・guest/base/pins.sh、linux-wasm の go.mod）から作った。
   sources:
-    # unkernel のパッチ・自前のコード・カーネルと initramfs のビルドの手順。カーネルは linux-wasm がこのソースからビルドする
+    # unkernel のパッチ・自前のコード・カーネルと initramfs のビルドの手順。カーネルは linux-wasm がこのソースからビルドする。
+    # リリースではなく、x86 を足す開発中のブランチ x86-exp のコミット（pithings/unkernel#100）なので、版はコミットで書く
     - name: unkernel
-      version: v0.3.0-261211-8c60aa6
+      version: x86-exp-09fd645
       files:
-        - name: unkernel-8c60aa603a3e57e385b2abc7217702faf9a6cf81.tar.gz
-          url: https://github.com/pithings/unkernel/archive/8c60aa603a3e57e385b2abc7217702faf9a6cf81.tar.gz
-          sha256: 007b34370ac4c6376f071da8b91fd16b6307edaed3bf1ee2a5078e5fb0653d24
+        - name: unkernel-09fd645d9a10afe87959ec5db07e6f04ccc18aac.tar.gz
+          url: https://github.com/pithings/unkernel/archive/09fd645d9a10afe87959ec5db07e6f04ccc18aac.tar.gz
+          sha256: 0f6c4f134541e73715efa360a23faafc45c7ceccf491dbd034be93b123106ace
     # unkernel の kernel/build.sh の LINUX_BASE（stable のコミット 5c98661…）。kernel.org の tarball は git archive で作られ、
     # そのコミットを持つ（git get-tar-commit-id）。sha256 は kernel.org の署名した sha256sums.asc と同じ
     - name: linux
@@ -140,11 +140,11 @@ go_linux:
           sha256: 43186959edc87d5c7a1be7b7d2a25efffd22ce5807c7af99067f86f99641bfdf
     # 翻訳の道具（linux-wasm と、その go.mod の wasm2go）と、その出力のモジュール（go.sum の linuxwasm2go と同じ zip）
     - name: linux-wasm
-      version: v0.4.0
+      version: v0.5.1
       files:
-        - name: linux-wasm-45ad8a7f442f7306d613093b28ed079e2c11e539.tar.gz
-          url: https://github.com/goccy/linux-wasm/archive/45ad8a7f442f7306d613093b28ed079e2c11e539.tar.gz
-          sha256: 3a60fbe7f9851a329e657cbb38124a9a57a74f1e07e9163195ec1d4b8ba019d2
+        - name: linux-wasm-a3418ca7acdecdee0dba072bea6fcfa47222931c.tar.gz
+          url: https://github.com/goccy/linux-wasm/archive/a3418ca7acdecdee0dba072bea6fcfa47222931c.tar.gz
+          sha256: dc390aedc63eafce09703484d76662d7b14f72c6501168fe908f7e45c355a505
     - name: wasm2go
       version: v0.9.1
       files:
@@ -152,11 +152,11 @@ go_linux:
           url: https://github.com/goccy/wasm2go/archive/72c98d6eb76e515d2682b9259e1139be979861dc.tar.gz
           sha256: 036ad0be6c3207e6ed31b230fc5e331547c82afd9240d411df093567c4f854f8
     - name: linuxwasm2go
-      version: v0.4.0
+      version: v0.5.0
       files:
-        - name: linuxwasm2go-v0.4.0.zip
-          url: https://proxy.golang.org/github.com/goccy/linuxwasm2go/@v/v0.4.0.zip
-          sha256: 896b477664c0d6077c2c484f39507638f3f6de66b2292da0e731f72e365cadc8
+        - name: linuxwasm2go-v0.5.0.zip
+          url: https://proxy.golang.org/github.com/goccy/linuxwasm2go/@v/v0.5.0.zip
+          sha256: bead1252c5b8704c448b54d48c0a81460c88c600a4a7995ec7edc2007afa8538
 
 # app/Package.resolved の各パッケージ。linked: true のものは version を書き、版が変わったら読み直す。
 swift:
