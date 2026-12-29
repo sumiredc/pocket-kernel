@@ -44,7 +44,7 @@ Linux を扱うインフラエンジニアに必要なのは、コマンドの�
 | 種類 | 前提 |
 |---|---|
 | 技術 | 対象は iOS のみで、最低対応は iOS 26.0。UI は Swift で実装する。動作を確かめる端末は iPhone SE（第 3 世代、実機）と iPhone 16 系・17 系（シミュレータ）。実機（iPhone SE 第 3 世代）では、TestFlight の計測用ビルドで、15 件のチケットの開始・報告・リセット・ギブアップの時間とメモリを確かめた。製品の UI での操作の確認は、Phase 5 の残り（[Q-12](#11-未決事項)、[実測値](docs/measurements.md)） |
-| 技術 | Linux 環境は `goccy/go-linux`（本物の Linux カーネルを Go プロセス内で動かすライブラリ）で動かす。v0.1.1 で、macOS と iPhone 16・17 のシミュレータ（`gomobile bind` から SwiftUI で呼ぶ形）で動作を確認した。製品のコアでも、v0.1.1 で、シミュレータと実機（iPhone SE 第 3 世代、TestFlight）で動作と時間を確かめた。v0.3.0 でも、同じ実機で時間を計測した。今の製品のコアは v0.4.0 を使い、実機での動作と時間は計測し直して確かめる（[検証結果](spikes/go-linux/README.md)、[実測値](docs/measurements.md)、[Q-01](#11-未決事項)） |
+| 技術 | Linux 環境は `goccy/go-linux`（本物の Linux カーネルを Go プロセス内で動かすライブラリ）で動かす。v0.1.1 で、macOS と iPhone 16・17 のシミュレータ（`gomobile bind` から SwiftUI で呼ぶ形）で動作を確認した。製品のコアでも、v0.1.1 で、シミュレータと実機（iPhone SE 第 3 世代、TestFlight）で動作と時間を確かめた。今の製品のコアは v0.4.0 を使い、v0.3.0 と v0.4.0 でも、同じ実機で動作と時間を計測した（[検証結果](spikes/go-linux/README.md)、[実測値](docs/measurements.md)、[Q-01](#11-未決事項)） |
 | 技術 | iOS は実行時のコード生成（JIT）を禁じているため、`go-linux` はインタプリタモードで動かす |
 | 技術 | `go-linux` は 64-bit ARM をエミュレートするため、同梱する Linux イメージは `linux/arm64` で作る |
 | 技術 | iOS はメモリを使いすぎたアプリを強制終了する。Linux 環境が使うメモリの上限は 256MB（[Q-08](#11-未決事項)） |
