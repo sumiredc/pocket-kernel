@@ -2,13 +2,27 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- 追跡しない。データを集めない（通信せず、進捗は端末の中の state.json だけ） -->
+	<!-- 追跡しない。進捗は端末の中の state.json だけに置く -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
+	<!-- チケットを取りに行くとき、失敗した接続の IP アドレスがサーバーのエラーの記録に残りうる（docs/app-store.md の「App のプライバシー」） -->
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+	</array>
 	<!-- 理由の要る API。どれも Swift のコードではなく、静的にリンクした Go のランタイムと go-linux（Core.xcframework）から来る。
 	     空きだけは Swift でも読む（LaunchOptions.availableStorage）。確かめ方は docs/release.md -->
 	<key>NSPrivacyAccessedAPITypes</key>

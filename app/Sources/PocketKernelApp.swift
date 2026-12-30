@@ -40,6 +40,16 @@ enum LaunchOptions {
 
     static let deliveryBase = URL(string: "https://pocket-kernel.sumire.pink/v1/")!
 
+    /// 配信からチケットを取り込むか。Debug では `-pk-delivery` を渡したときだけ。
+    /// UI テストが外のサーバーに頼らず、見本のチケットに製品のものが混ざらないようにするため
+    static var delivers: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-pk-delivery")
+        #else
+        return true
+        #endif
+    }
+
     /// 整数のビルド番号。計測用の「<ビルド番号>.<MB>」は整数の部分を使う（docs/design.md 11.4）
     static var build: Int {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""

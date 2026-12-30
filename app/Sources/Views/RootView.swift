@@ -15,7 +15,7 @@ struct RootView: View {
             view.onInput = { [weak box] data in box?.model?.write(data) }
             view.onResize = { [weak box] rows, cols in box?.model?.resize(rows: rows, cols: cols) }
             return view
-        }, availableStorage: { LaunchOptions.availableStorage() }, delivery: TicketDelivery(
+        }, availableStorage: { LaunchOptions.availableStorage() }, delivery: !LaunchOptions.delivers ? nil : TicketDelivery(
             fetcher: URLSessionFetcher(base: LaunchOptions.deliveryBase),
             log: DeliveryLog(url: LaunchOptions.deliveredDir.appendingPathComponent("last-update.json"), build: LaunchOptions.build)
         ))
