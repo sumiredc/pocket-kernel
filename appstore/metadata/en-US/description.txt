@@ -10,7 +10,7 @@ Incident requests arrive as tickets. Tap Start and a broken Linux environment bo
 • A record of the days you solved tickets, with your streak
 
 ■ Runs only on your iPhone
-The Linux environment runs on the device, and the app never connects to the network. No account, no data collection. Your progress is stored on the device and never sent anywhere.
+The Linux environment runs on the device and works offline. The app connects to the network only to receive new tickets. No account needed. Your progress is stored on the device and never sent anywhere.
 
 ■ Open source
 The app's source code is published under GPL-2.0. Licenses and source locations for the bundled Linux kernel, BusyBox and other components are listed under "ライセンス" (Licenses) in the app.

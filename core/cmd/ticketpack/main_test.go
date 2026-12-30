@@ -73,6 +73,10 @@ func (e *env) edit(dir string, rev, comment string) {
 }
 
 func setup(t *testing.T) *env {
+	// 製品の公開鍵と番号がぶつからないよう、その場で作った鍵だけを信用する
+	embedded := delivery.PublicKeys
+	delivery.PublicKeys = nil
+	t.Cleanup(func() { delivery.PublicKeys = embedded })
 	e := &env{t: t, dir: t.TempDir()}
 	if err := os.CopyFS(e.path("tickets"), os.DirFS(samples)); err != nil {
 		t.Fatal(err)
